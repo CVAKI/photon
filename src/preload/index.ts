@@ -1,0 +1,101 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC } from '../shared/ipc-channels'
+import type { PhotonApi } from '../shared/bridge'
+import type { AdoptedTerminal } from '../shared/agent-tools'
+import type { GatewayNotice } from '../shared/providers'
+import type { AgentEvent } from '../shared/agent-events'
+
+const api: PhotonApi = {
+  version: '0.1.0',
+  win: {
+    minimize: () => void ipcRenderer.invoke(IPC.winMinimize),
+    toggleMaximize: () => ipcRenderer.invoke(IPC.winToggleMaximize),
+    close: () => void ipcRenderer.invoke(IPC.winClose),
+    isMaximized: () => ipcRenderer.invoke(IPC.winIsMaximized),
+    onState: (cb) => {
+      const h = (_e: unknown, maximized: boolean): void => cb(maximized)
+      ipcRenderer.on(IPC.winState, h)
+      return () => ipcRenderer.removeListener(IPC.winState, h)
+    }
+  },
+  term: {
+    create: (opts) => ipcRenderer.invoke(IPC.termCreate, opts),
+    write: (id, data) => ipcRenderer.send(IPC.termWrite, { id, data }),
+    resize: (id, cols, rows) => ipcRenderer.send(IPC.termResize, { id, cols, rows }),
+    kill: (id) => ipcRenderer.invoke(IPC.termKill, { id }),
+    onData: (cb) => {
+      const h = (_e: unknown, id: string, data: string): void => cb(id, data)
+      ipcRenderer.on(IPC.termData, h)
+      return () => ipcRenderer.removeListener(IPC.termData, h)
+    },
+    onExit: (cb) => {
+      const h = (_e: unknown, id: string, code: number): void => cb(id, code)
+      ipcRenderer.on(IPC.termExit, h)
+      return () => ipcRenderer.removeListener(IPC.termExit, h)
+    },
+    onAdopt: (cb) => {
+      const h = (_e: unknown, t: AdoptedTerminal): void => cb(t)
+      ipcRenderer.on(IPC.termAdopt, h)
+      return () => ipcRenderer.removeListener(IPC.termAdopt, h)
+    }
+  },
+  agent: {
+    tool: (call) => ipcRenderer.invoke(IPC.agentTool, call),
+    run: (text) => ipcRenderer.invoke(IPC.agentRun, { text }),
+    stop: () => void ipcRenderer.invoke(IPC.agentStop),
+    reset: () => void ipcRenderer.invoke(IPC.agentReset),
+    onEvent: (cb) => {
+      const h = (_e: unknown, ev: AgentEvent): void => cb(ev)
+      ipcRenderer.on(IPC.agentEvent, h)
+      return () => ipcRenderer.removeListener(IPC.agentEvent, h)
+    }
+  },
+  workspace: {
+    info: () => ipcRenderer.invoke(IPC.workspaceInfo),
+    pick: () => ipcRenderer.invoke(IPC.workspacePick),
+    allow: () => ipcRenderer.invoke(IPC.workspaceAllow),
+    remove: (folder) => ipcRenderer.invoke(IPC.workspaceRemove, folder),
+    list: (path) => ipcRenderer.invoke(IPC.workspaceList, path),
+    open: (app) => ipcRenderer.invoke(IPC.workspaceOpen, app)
+  },
+  skills: {
+    list: () => ipcRenderer.invoke(IPC.skillList),
+    read: (id) => ipcRenderer.invoke(IPC.skillRead, id),
+    save: (id, content) => ipcRenderer.invoke(IPC.skillSave, { id, content }),
+    remove: (id) => ipcRenderer.invoke(IPC.skillDelete, id)
+  },
+  memory: {
+    state: (query) => ipcRenderer.invoke(IPC.memoryState, query),
+    add: (kind, content) => ipcRenderer.invoke(IPC.memoryAdd, { kind, content }),
+    update: (id, content) => ipcRenderer.invoke(IPC.memoryUpdate, { id, content }),
+    remove: (id) => ipcRenderer.invoke(IPC.memoryDelete, id),
+    removeSession: (id) => ipcRenderer.invoke(IPC.memorySessionDelete, id),
+    setSettings: (settings) => ipcRenderer.invoke(IPC.memorySettings, settings),
+    export: (format) => ipcRenderer.invoke(IPC.memoryExport, format)
+  },
+  provider: {
+    saveKey: (input) => ipcRenderer.invoke(IPC.providerSaveKey, input),
+    listKeys: () => ipcRenderer.invoke(IPC.providerListKeys),
+    deleteKey: (keyId) => ipcRenderer.invoke(IPC.providerDeleteKey, { keyId }),
+    models: (provider, refresh = false) =>
+      ipcRenderer.invoke(IPC.providerModels, { provider, refresh }),
+    getDefaults: () => ipcRenderer.invoke(IPC.providerGetDefaults),
+    setDefault: (provider, model) =>
+      ipcRenderer.invoke(IPC.providerSetDefault, { provider, model }),
+    probe: (provider, model) => ipcRenderer.invoke(IPC.providerProbe, { provider, model }),
+    reviveKey: (keyId) => ipcRenderer.invoke(IPC.providerReviveKey, { keyId }),
+    setBudget: (keyId, budget) => ipcRenderer.invoke(IPC.providerSetBudget, { keyId, budget }),
+    moveKey: (keyId, dir) => ipcRenderer.invoke(IPC.providerMoveKey, { keyId, dir }),
+    getStrategy: () => ipcRenderer.invoke(IPC.providerGetStrategy),
+    setStrategy: (strategy) => ipcRenderer.invoke(IPC.providerSetStrategy, { strategy }),
+    getChain: () => ipcRenderer.invoke(IPC.providerGetChain),
+    setChain: (chain) => ipcRenderer.invoke(IPC.providerSetChain, { chain }),
+    onEvent: (cb) => {
+      const h = (_e: unknown, n: GatewayNotice): void => cb(n)
+      ipcRenderer.on(IPC.gatewayEvent, h)
+      return () => ipcRenderer.removeListener(IPC.gatewayEvent, h)
+    }
+  }
+}
+
+contextBridge.exposeInMainWorld('photon', api)

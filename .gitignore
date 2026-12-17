@@ -1,0 +1,58 @@
+# dependencies
+node_modules/
+jspm_packages/
+
+# build output
+out/
+dist/
+build/
+release/
+dist_electron/
+*.tsbuildinfo
+
+# native modules / electron-builder
+*.node
+.native/
+node_modules/.cache/
+
+# logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# env + secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.secrets/
+
+# caches
+.cache/
+.vite/
+.eslintcache
+coverage/
+
+# test output
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+# editor / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# temp
+tmp/
+temp/
+*.tmp
+*.swp

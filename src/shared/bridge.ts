@@ -1,0 +1,109 @@
+import type { TermCreateOpts, TermCreateResult } from './terminal'
+import type { AdoptedTerminal, AgentToolCall, ToolOutcome } from './agent-tools'
+import type { AgentEvent } from './agent-events'
+import type { DirEntry, WorkspaceInfo } from './workspace'
+import type { SkillInfo, SkillResult } from './skills'
+import type { MemoryKind, MemorySettings, MemoryState } from './memory'
+import type {
+  ChainStep,
+  GatewayNotice,
+  KeyInfo,
+  ModelsReply,
+  ModelInfo,
+  ProbeReply,
+  ProviderId,
+  ProviderResult,
+  SaveKeyInput,
+  Strategy
+} from './providers'
+
+// Shape of window.photon. Each work order adds a namespace.
+export interface PhotonApi {
+  readonly version: string
+  /** Frameless-window controls (custom title bar). */
+  win: {
+    minimize(): void
+    /** Returns true when the window is maximized afterwards. */
+    toggleMaximize(): Promise<boolean>
+    close(): void
+    isMaximized(): Promise<boolean>
+    /** Subscribe to maximize/restore changes. Returns an unsubscribe function. */
+    onState(cb: (maximized: boolean) => void): () => void
+  }
+  /** Real PTY sessions (PowerShell / cmd). */
+  term: {
+    create(opts: TermCreateOpts): Promise<TermCreateResult>
+    write(id: string, data: string): void
+    resize(id: string, cols: number, rows: number): void
+    kill(id: string): Promise<void>
+    onData(cb: (id: string, data: string) => void): () => void
+    onExit(cb: (id: string, code: number) => void): () => void
+    /** A terminal opened by the app itself (background job): show it as a tab. */
+    onAdopt(cb: (t: AdoptedTerminal) => void): () => void
+  }
+  /** Agent terminal tools (run_command, read_terminal, send_keys, jobs). WO-007 calls these from the agent loop. */
+  agent: {
+    tool(call: AgentToolCall): Promise<ToolOutcome>
+    /** Starts an agent turn. Progress arrives through onEvent; resolves as soon as the turn has started. */
+    run(text: string): Promise<{ ok: boolean; error?: string }>
+    /** Stop button: halts the model call and sends Ctrl+C to the running command. */
+    stop(): void
+    /** New conversation (forgets the history). */
+    reset(): void
+    onEvent(cb: (e: AgentEvent) => void): () => void
+  }
+  /** The agent's working folder. Folders are only ever chosen through the system dialog. */
+  workspace: {
+    info(): Promise<WorkspaceInfo>
+    pick(): Promise<{ info: WorkspaceInfo; error?: string }>
+    allow(): Promise<{ info: WorkspaceInfo; error?: string }>
+    remove(folder: string): Promise<WorkspaceInfo>
+    /** One folder of the file tree; path is relative to the workspace. */
+    list(path: string): Promise<DirEntry[]>
+    open(app: 'explorer' | 'vscode'): Promise<void>
+  }
+  /** Skills: .md instructions the agent loads on demand. */
+  skills: {
+    list(): Promise<SkillInfo[]>
+    read(id: string): Promise<string>
+    /** id null creates a new global skill. */
+    save(id: string | null, content: string): Promise<SkillResult>
+    remove(id: string): Promise<SkillResult>
+  }
+  /** Long-term memory. */
+  memory: {
+    removeSession(id: string): Promise<void>
+    state(query: string): Promise<MemoryState>
+    add(kind: MemoryKind, content: string): Promise<boolean>
+    update(id: number, content: string): Promise<void>
+    remove(id: number): Promise<void>
+    setSettings(settings: MemorySettings): Promise<void>
+    /** Asks where to save, then writes the file. */
+    export(format: 'json' | 'md'): Promise<void>
+  }
+  /** AI providers: keys (stored encrypted by main) and model discovery. */
+  provider: {
+    /** Checks the key with the provider first; it is only stored when the provider accepts it. */
+    saveKey(input: SaveKeyInput): Promise<ProviderResult<{ keyId: string; models: ModelInfo[] }>>
+    listKeys(): Promise<KeyInfo[]>
+    deleteKey(keyId: string): Promise<ProviderResult>
+    models(provider: ProviderId, refresh?: boolean): Promise<ProviderResult<ModelsReply>>
+    getDefaults(): Promise<Partial<Record<ProviderId, string>>>
+    setDefault(provider: ProviderId, model: string): Promise<ProviderResult>
+    /** Live check: the model must call a fake tool and use its result (a full tool-call round trip). */
+    probe(provider: ProviderId, model: string): Promise<ProviderResult<ProbeReply>>
+    /** Puts a dead / exhausted / cooling key back in play (WO-006). */
+    reviveKey(keyId: string): Promise<ProviderResult>
+    /** Optional token budget for a key (null = none). */
+    setBudget(keyId: string, budget: number | null): Promise<ProviderResult>
+    /** Priority among a provider's keys (the failover order). */
+    moveKey(keyId: string, dir: 'up' | 'down'): Promise<ProviderResult>
+    getStrategy(): Promise<Strategy>
+    setStrategy(strategy: Strategy): Promise<ProviderResult>
+    /** Fallback chain: who answers when the first choice cannot. */
+    getChain(): Promise<ChainStep[]>
+    setChain(chain: ChainStep[]): Promise<ProviderResult>
+    /** Key switches, provider switches and budget warnings from the gateway. Returns an unsubscribe function. */
+    onEvent(cb: (n: GatewayNotice) => void): () => void
+  }
+}

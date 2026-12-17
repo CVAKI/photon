@@ -1,0 +1,19 @@
+sequenceDiagram
+  participant Ag as Agent
+  participant RT as AgentRuntime
+  participant TR as TerminalRunner
+  participant PTY as PowerShell PTY
+  participant UI as xterm.js pane
+  Ag->>RT: tool run_command("npm test")
+  RT->>TR: run(cmd, timeout)
+  TR->>PTY: write "npm test; echo __PHOTON_id__$LASTEXITCODE"
+  PTY-->>UI: stream output live
+  PTY-->>TR: stream output
+  TR->>TR: scan for sentinel, strip ANSI, cap size
+  alt sentinel found
+    TR-->>RT: {output, exitCode, durationMs}
+  else timeout
+    TR-->>RT: {partialOutput, stillRunning:true}
+  end
+  RT-->>Ag: tool_result
+  Ag->>Ag: reads result, decides: fix / retry / done

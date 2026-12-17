@@ -1,0 +1,18 @@
+flowchart TD
+  N["Agent needs capability X"] --> FT["find_tool(query)"]
+  FT --> S1["GitHub search"]
+  FT --> S2["npm search"]
+  FT --> S3["PyPI search"]
+  FT --> S4["winget search"]
+  S1 --> RANK["Rank: stars, recency, license, downloads"]
+  S2 --> RANK
+  S3 --> RANK
+  S4 --> RANK
+  RANK --> PROP["Propose top candidates with evidence"]
+  PROP --> APP{"User approves install?"}
+  APP -- "No" --> ALT["Try alternative or build it"]
+  APP -- "Yes" --> INS["install_tool via PTY: npm / pip / winget / git clone"]
+  INS --> VER["Verify: run --version or import test"]
+  VER --> OKQ{"Works?"}
+  OKQ -- "Yes" --> REG["Record in tool registry"]
+  OKQ -- "No" --> FIX["Read error, retry or pick next candidate"]

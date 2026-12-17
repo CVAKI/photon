@@ -1,0 +1,18 @@
+flowchart TD
+  U["User task"] --> SUP["Supervisor agent"]
+  SUP -->|"code changes"| CO["Coder"]
+  SUP -->|"run / debug"| TO["Terminal Operator"]
+  SUP -->|"look up info"| RE["Researcher"]
+  SUP -->|"need a tool"| TH["Tool-Hunter"]
+  CO --> FILES["Workspace file tools"]
+  TO --> PTY["Terminal"]
+  RE --> WEB["DuckDuckGo + fetch + memory"]
+  TH --> PKG["npm / pip / git / winget"]
+  CO --> SUP
+  TO --> SUP
+  RE --> SUP
+  TH --> SUP
+  SUP --> HITL{"Risky action?"}
+  HITL -- "Yes" --> USER["Human approval card"]
+  USER --> SUP
+  SUP --> DONE["Summary to user"]

@@ -1,0 +1,27 @@
+photon/
+  package.json
+  electron.vite.config.ts
+  electron-builder.yml
+  src/
+    main/
+      index.ts                 app bootstrap, window, security flags
+      ipc/                     one file per namespace, zod-validated
+      terminal/                terminal-service.ts, terminal-runner.ts, job-manager.ts
+      gateway/                 gateway.ts, key-pool.ts, rate-limiter.ts, adapters/*.ts
+      agent/                   runtime.ts, tools/*.ts, orchestrator.ts, prompts/
+      memory/                  db.ts, memory-service.ts, retrieval.ts, compactor.ts
+      skills/                  skill-service.ts
+      workspace/               workspace-service.ts, path-jail.ts
+      web/                     search.ts, fetch.ts
+      toolhunter/              find.ts, install.ts, registry.ts
+      safety/                  classifier.ts, approvals.ts, audit.ts
+      telemetry/               metrics.ts
+    preload/index.ts           contextBridge typed API
+    renderer/
+      App.tsx
+      panes/ TerminalPane.tsx ChatPane.tsx
+      panels/ Skills.tsx Memory.tsx Providers.tsx Tools.tsx Dashboard.tsx Settings.tsx
+      store/ (zustand)
+    shared/ ipc-channels.ts types.ts
+  skills/                      bundled default skills
+  tests/ unit/ integration/ e2e/

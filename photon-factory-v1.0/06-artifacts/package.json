@@ -1,0 +1,36 @@
+{
+  "name": "photon",
+  "version": "0.1.0",
+  "description": "Terminal + agent desktop app",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "rebuild": "electron-rebuild -f -w node-pty,better-sqlite3",
+    "dist": "npm run build && electron-builder --win",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "better-sqlite3": "*",
+    "node-pty": "*",
+    "zod": "*",
+    "pino": "*",
+    "strip-ansi": "*",
+    "zustand": "*",
+    "xterm": "*",
+    "@xterm/addon-fit": "*",
+    "react": "*",
+    "react-dom": "*"
+  },
+  "devDependencies": {
+    "electron": "*",
+    "electron-vite": "*",
+    "electron-builder": "*",
+    "@electron/rebuild": "*",
+    "typescript": "*",
+    "vitest": "*",
+    "@playwright/test": "*"
+  },
+  "_note": "Versions intentionally '*'. Pin exact versions in WO-001 after checking current releases."
+}

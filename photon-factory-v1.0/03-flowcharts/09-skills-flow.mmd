@@ -1,0 +1,11 @@
+flowchart LR
+  A["User drops .md or folder into Skills"] --> B["SkillService validates front-matter"]
+  B --> C["Index: name + description"]
+  C --> D["Agent system prompt gets skills index only"]
+  D --> E{"Task matches a skill?"}
+  E -- "Yes" --> F["Agent calls load_skill(name)"]
+  F --> G["Full SKILL.md + referenced files injected"]
+  G --> H["Agent follows instructions, writes/edits code"]
+  E -- "No" --> I["Proceed without skill"]
+  H --> J{"Reusable pattern found?"}
+  J -- "Yes" --> K["Agent proposes new/updated skill - approval"]

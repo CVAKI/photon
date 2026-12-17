@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Photon config.json",
+  "type": "object",
+  "properties": {
+    "workspaceRoot": { "type": "string" },
+    "approvalMode": { "enum": ["ask-always", "ask-risky", "auto"], "default": "ask-risky" },
+    "agentStepBudget": { "type": "integer", "default": 40 },
+    "keyStrategy": { "enum": ["failover", "round-robin", "least-used"], "default": "failover" },
+    "fallbackChain": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["provider", "model"],
+        "properties": {
+          "provider": { "enum": ["anthropic", "openai", "openrouter", "groq", "venice", "ollama"] },
+          "model": { "type": "string" }
+        }
+      }
+    },
+    "providers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "baseUrl": { "type": "string" },
+          "defaultModel": { "type": "string" },
+          "rateLimit": { "type": "object", "properties": { "requestsPerMinute": { "type": "integer" }, "tokensPerMinute": { "type": "integer" } } },
+          "keys": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "priority": { "type": "integer" }, "budgetUsd": { "type": "number" } } } }
+        }
+      }
+    },
+    "memory": { "type": "object", "properties": { "enabled": { "type": "boolean", "default": true }, "embedding": { "enum": ["local", "provider"], "default": "local" } } },
+    "search": { "type": "object", "properties": { "engine": { "const": "duckduckgo" }, "safeSearch": { "type": "boolean", "default": true } } }
+  }
+}

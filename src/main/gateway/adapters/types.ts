@@ -1,0 +1,53 @@
+import type { ModelInfo, ProviderId } from '@shared/providers'
+import type { ProviderError } from '../errors'
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  /** For role "tool": the id of the tool call this answers. */
+  toolCallId?: string
+  /** For role "assistant": the tool calls the model made. */
+  toolCalls?: { id: string; name: string; args: unknown }[]
+}
+
+export interface ToolDef {
+  name: string
+  description: string
+  /** JSON schema of the arguments. */
+  parameters: object
+}
+
+export interface ChatRequest {
+  model: string
+  messages: ChatMessage[]
+  tools?: ToolDef[]
+  maxTokens?: number
+  temperature?: number
+  signal?: AbortSignal
+}
+
+export type StreamChunk =
+  | { type: 'text'; text: string }
+  | { type: 'tool_call'; id: string; name: string; args: unknown }
+  | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | { type: 'end' }
+
+export interface ProviderAdapter {
+  readonly id: ProviderId
+  /** Lists chat models for this key. Throws ProviderError (bad key => kind "auth"). */
+  listModels(apiKey: string, signal?: AbortSignal): Promise<ModelInfo[]>
+  /** Cheap check that a key works. Defaults to listModels; OpenRouter overrides (its model list is public). */
+  verifyKey(apiKey: string, signal?: AbortSignal): Promise<void>
+  stream(req: ChatRequest, apiKey: string): AsyncIterable<StreamChunk>
+  /** Maps an HTTP failure to a ProviderError. Provider-specific credit messages live here. */
+  classifyError(status: number, body: string, headers: Headers): ProviderError
+}
+
+export interface AdapterOptions {
+  /** Override the API base URL (tests, proxies, a different Ollama host). */
+  baseUrl?: string
+  /** Time allowed to connect / get response headers for a chat request. */
+  connectTimeoutMs?: number
+  /** Time allowed for a model-list request. */
+  listTimeoutMs?: number
+}

@@ -1,0 +1,18 @@
+flowchart LR
+  U["User"] --> UI["Phot(γ)n UI - Electron renderer"]
+  UI -->|"typed IPC"| MAIN["Main process"]
+  MAIN --> TERM["TerminalService - node-pty PowerShell"]
+  MAIN --> AGENT["AgentRuntime + Orchestrator"]
+  AGENT --> GW["Gateway - key pool + fallback"]
+  GW --> P1["Anthropic"]
+  GW --> P2["OpenAI"]
+  GW --> P3["OpenRouter"]
+  GW --> P4["Groq"]
+  GW --> P5["Venice AI"]
+  GW --> P6["Ollama - local"]
+  AGENT --> WS["Workspace files"]
+  AGENT --> MEM["Memory - SQLite FTS5 + vectors"]
+  AGENT --> SK["Skills .md"]
+  AGENT --> WEB["DuckDuckGo + fetch"]
+  AGENT --> TH["ToolHunter - GitHub npm PyPI winget"]
+  TERM -->|"output + exit code"| AGENT

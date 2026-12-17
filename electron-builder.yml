@@ -1,0 +1,17 @@
+# Stub — finished in WO-015
+appId: com.photon.app
+productName: Phot(γ)n
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+asarUnpack:
+  - node_modules/node-pty/**
+  - node_modules/better-sqlite3/**
+win:
+  target: nsis
+  icon: resources/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

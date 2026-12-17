@@ -1,0 +1,16 @@
+flowchart TD
+  A["Agent plans a change"] --> B["Create checkpoint - shadow git commit"]
+  B --> C["Apply edit - staged if Review mode"]
+  C --> D{"Review mode?"}
+  D -- "Yes" --> E["Show diff: accept / reject per hunk"]
+  E --> F{"Accepted?"}
+  F -- "No" --> G["Tell agent, replan"] --> A
+  F -- "Yes" --> H
+  D -- "No" --> H["Detect checks: tests, lint, type-check"]
+  H --> I["Run checks in terminal"]
+  I --> J{"All pass?"}
+  J -- "Yes" --> K["Report done with evidence"]
+  J -- "No" --> L{"Attempts left and budget ok?"}
+  L -- "Yes" --> M["Feed failures to agent"] --> A
+  L -- "No" --> N["Stop, explain failure, offer rollback"]
+  N --> O["Restore checkpoint"]

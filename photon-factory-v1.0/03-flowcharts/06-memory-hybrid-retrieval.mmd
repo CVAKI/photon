@@ -1,0 +1,11 @@
+flowchart TD
+  Q["Query from agent turn"] --> R1["BM25 search - FTS5"]
+  Q --> R2["Embed query"] --> R3["Vector search - sqlite-vec"]
+  R1 --> F["Reciprocal rank fusion"]
+  R3 --> F
+  F --> RR["Optional rerank top 20"]
+  RR --> TOP["Top 5 with source IDs"]
+  TOP --> CTX["Inject into context with citations"]
+  subgraph Write path
+    W1["End of turn"] --> W2["Extract facts / decisions"] --> W3["Dedupe vs existing"] --> W4["Store + index FTS + vector"]
+  end

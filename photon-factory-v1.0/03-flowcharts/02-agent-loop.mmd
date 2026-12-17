@@ -1,0 +1,19 @@
+flowchart TD
+  A["User message"] --> B["Build context: system prompt + skills index + memory hits + history"]
+  B --> C["Gateway.chat stream with tool defs"]
+  C --> D{"Tool calls in response?"}
+  D -- "No" --> Z["Final answer"]
+  D -- "Yes" --> E["Safety: classify risk"]
+  E --> F{"Risk tier"}
+  F -- "Blocked" --> G["Return denial to agent"]
+  F -- "Needs approval" --> H["Show approval card"]
+  H --> I{"User decision"}
+  I -- "Deny" --> G
+  I -- "Approve" --> J["Execute tool"]
+  F -- "Safe" --> J
+  J --> K["Append tool result"]
+  G --> K
+  K --> L{"Step budget left and not stopped?"}
+  L -- "Yes" --> C
+  L -- "No" --> Z
+  Z --> M["Persist turn + extract memories"]

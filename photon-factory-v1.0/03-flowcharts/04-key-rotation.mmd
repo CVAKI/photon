@@ -1,0 +1,16 @@
+flowchart TD
+  S["Request arrives at Gateway"] --> T["Next target in fallback chain"]
+  T --> K["KeyPool.acquire(provider)"]
+  K --> Q{"Healthy key available?"}
+  Q -- "No" --> NP{"More providers in chain?"}
+  NP -- "Yes" --> T
+  NP -- "No" --> ERR["Return error to agent + UI alert"]
+  Q -- "Yes" --> RL["Rate limiter token"]
+  RL --> CALL["Adapter.stream"]
+  CALL --> R{"Result"}
+  R -- "OK" --> OK["Record usage + return stream"]
+  R -- "401 403" --> DEAD["Mark key DEAD"] --> K
+  R -- "402 or credit exhausted" --> EXH["Mark key EXHAUSTED"] --> K
+  R -- "429" --> CD["Cooldown per Retry-After"] --> K
+  R -- "5xx or timeout" --> SV["Short cooldown, retry"] --> K
+  R -- "400 bad request" --> CLI["Surface to agent, no rotation"]

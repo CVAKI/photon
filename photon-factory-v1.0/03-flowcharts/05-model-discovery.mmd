@@ -1,0 +1,10 @@
+flowchart LR
+  A["User pastes API key"] --> B["Validate format + provider"]
+  B --> C["GET models endpoint with key"]
+  C --> D{"Success?"}
+  D -- "No" --> E["Show error, do not save"]
+  D -- "Yes" --> F["Encrypt + store key"]
+  F --> G["Normalize model list: id, name, context, tools, vision"]
+  G --> H["Cache list with timestamp"]
+  H --> I["UI dropdown: search + select"]
+  I --> J["Save selection as default for provider"]
