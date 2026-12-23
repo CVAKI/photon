@@ -78,8 +78,10 @@ export interface ToolOutcome {
   ok: boolean
   /** What the model would read as the tool_result. */
   text: string
-  /** The path jail refused the call: the turn ends so the user hears about it. */
+  /** The path jail (or a blocked command) refused the call: the turn ends so the user hears about it. */
   refused?: boolean
+  /** What the chat shows when the turn ends because of a refusal. */
+  notice?: string
 }
 
 /** Sent main -> renderer when main opens a terminal (a background job) that needs a tab. */

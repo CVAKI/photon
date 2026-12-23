@@ -1,6 +1,9 @@
-import { InlineMd } from '../components/InlineMd'
+import { Notice } from '../components/Notice'
+import { MarkdownView } from '../components/MarkdownView'
 import { useEffect, useRef, useState } from 'react'
 import { useChat } from '../store/chat'
+import { useSafety } from '../store/safety'
+import { useUi } from '../store/ui'
 import { ToolGroup } from '../components/ToolGroup'
 import { Welcome } from '../components/Welcome'
 import { AGENT_NAME } from '../branding'
@@ -8,14 +11,25 @@ import { groupTools } from '../toolSummary'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { registerFocus } from '../focus'
 import { PanelHead } from '../components/PanelHead'
-import { WorkspaceBar } from '../components/WorkspaceBar'
+import { useWorkspace } from '../store/workspace'
 import { CopyButton } from '../components/CopyButton'
 import { Icon } from '../components/icons'
+import { ErrorCard } from '../components/ErrorCard'
 import { chatToText } from '../transcript'
 import { LogoSpinner } from '../components/LogoSpinner'
 
 export function ChatPane(): React.JSX.Element {
   const { items, busy, send, stop, clear } = useChat()
+  const { info, load } = useWorkspace()
+  const root = info?.root
+  const mode = useSafety((s) => s.mode)
+  const loadSafety = useSafety((s) => s.load)
+  useEffect(() => {
+    void loadSafety()
+  }, [loadSafety])
+  useEffect(() => {
+    void load()
+  }, [load])
   const [text, setText] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
@@ -54,11 +68,21 @@ export function ChatPane(): React.JSX.Element {
   return (
     <section className="toolpanel chat">
       <PanelHead title={AGENT_NAME}>
-        {busy && (
-          <span className="ag-run">
-            <LogoSpinner size={14} />
-            working
+        {root && (
+          <span className="head-path" title={root}>
+            {root}
           </span>
+        )}
+        <div className="sp" />
+        {mode === 'auto' && (
+          <button
+            type="button"
+            className="auto-badge"
+            title="Auto mode: risky actions inside the workspace run without asking. Click to change."
+            onClick={() => useUi.getState().setNav('settings')}
+          >
+            Auto mode
+          </button>
         )}
         {items.length > 0 && (
           <CopyButton
@@ -80,18 +104,8 @@ export function ChatPane(): React.JSX.Element {
           </button>
         )}
       </PanelHead>
-      <WorkspaceBar />
       <div className="chat-body">
-        {(empty || leaving) && (
-          <Welcome
-            leaving={!empty}
-            onPick={(t) => {
-              setText(t)
-              input.current?.focus()
-              if (input.current) setTimeout(() => input.current && grow(input.current), 0)
-            }}
-          />
-        )}
+        {(empty || leaving) && <Welcome leaving={!empty} />}
         <div className="messages">
           {blocks.map((b) => {
             if (Array.isArray(b)) return <ToolGroup key={b[0]!.id} items={b} />
@@ -106,8 +120,7 @@ export function ChatPane(): React.JSX.Element {
               case 'assistant':
                 return (
                   <div key={i.id} className="msg assistant">
-                    <InlineMd text={i.text} />
-                    {i.streaming && <span className="caret" />}
+                    <MarkdownView source={i.text} chat caret={i.streaming} />
                     {!i.streaming && (
                       <CopyButton
                         icon
@@ -120,11 +133,8 @@ export function ChatPane(): React.JSX.Element {
                   </div>
                 )
               case 'notice':
-                return (
-                  <div key={i.id} className={'msg notice ' + i.tone}>
-                    {i.text}
-                  </div>
-                )
+                if (i.tone === 'error') return <ErrorCard key={i.id} text={i.text} />
+                return <Notice key={i.id} text={i.text} />
               case 'approval':
                 return <ApprovalCard key={i.id} item={i} />
               default:

@@ -3,7 +3,17 @@ import type { AdoptedTerminal, AgentToolCall, ToolOutcome } from './agent-tools'
 import type { AgentEvent } from './agent-events'
 import type { DirEntry, WorkspaceInfo } from './workspace'
 import type { SkillInfo, SkillResult } from './skills'
+import type { ToolsResult, ToolsState } from './tools'
+import type { ApprovalMode, AuditDecision, AuditEntry, Decision, SafetyState } from './safety'
 import type { MemoryKind, MemorySettings, MemoryState } from './memory'
+import type {
+  BudgetConfig,
+  OtelConfig,
+  RangeId,
+  TelemetryResult,
+  TelemetrySettings,
+  UsageSummary
+} from './telemetry'
 import type {
   ChainStep,
   GatewayNotice,
@@ -70,6 +80,28 @@ export interface PhotonApi {
     save(id: string | null, content: string): Promise<SkillResult>
     remove(id: string): Promise<SkillResult>
   }
+  /** Approval modes, the approval cards and the audit log (WO-013). */
+  safety: {
+    state: () => Promise<SafetyState>
+    setMode: (mode: ApprovalMode) => Promise<SafetyState>
+    /** Answers an approval card. */
+    decide: (id: string, decision: Decision) => Promise<boolean>
+    audit: (query?: {
+      limit?: number
+      decision?: AuditDecision
+      text?: string
+    }) => Promise<AuditEntry[]>
+    clearAudit: () => Promise<void>
+  }
+  /** Tools the agent installed (WO-012). */
+  tools: {
+    state(): Promise<ToolsState>
+    uninstall(id: string): Promise<ToolsResult>
+    update(id: string): Promise<ToolsResult>
+    /** null removes the token. */
+    setGithubToken(token: string | null): Promise<ToolsResult>
+    openFolder(): Promise<void>
+  }
   /** Long-term memory. */
   memory: {
     removeSession(id: string): Promise<void>
@@ -82,6 +114,18 @@ export interface PhotonApi {
     export(format: 'json' | 'md'): Promise<void>
   }
   /** AI providers: keys (stored encrypted by main) and model discovery. */
+  /** Usage, estimated cost, budgets and the price table (WO-014). */
+  telemetry: {
+    summary(range: RangeId): Promise<UsageSummary>
+    settings(): Promise<TelemetrySettings>
+    setBudget(budget: BudgetConfig): Promise<TelemetryResult>
+    /** Price table as JSON text; null = back to the built-in table. */
+    setPrices(json: string | null): Promise<TelemetryResult>
+    setOtel(config: OtelConfig): Promise<TelemetryResult>
+    clear(): Promise<void>
+    /** Something was recorded: refresh. Fires at most a few times a second. Returns an unsubscribe function. */
+    onChange(cb: () => void): () => void
+  }
   provider: {
     /** Checks the key with the provider first; it is only stored when the provider accepts it. */
     saveKey(input: SaveKeyInput): Promise<ProviderResult<{ keyId: string; models: ModelInfo[] }>>

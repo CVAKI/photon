@@ -49,9 +49,35 @@ export class SkillService {
     private workspace: () => string,
     samples: Record<string, string> = {}
   ) {
-    if (existsSync(globalDir)) return
-    mkdirSync(globalDir, { recursive: true })
-    for (const [name, content] of Object.entries(samples)) this.write(name, content)
+    this.seedDefaults(samples)
+  }
+
+  /**
+   * Writes each default skill once. A small marker file remembers which defaults were already offered, so a skill
+   * the user deleted or edited is never brought back or overwritten, while a default added in a later version
+   * still arrives. Folders made before the marker existed had exactly the two original samples.
+   */
+  private seedDefaults(samples: Record<string, string>): void {
+    const existed = existsSync(this.globalDir)
+    mkdirSync(this.globalDir, { recursive: true })
+    const marker = join(this.globalDir, '.defaults.json')
+    let offered: string[] = []
+    try {
+      offered = JSON.parse(readFileSync(marker, 'utf8')) as string[]
+    } catch {
+      if (existed) offered = ['code-review', 'git-tool-hunter']
+    }
+    const done = new Set(offered)
+    for (const [name, content] of Object.entries(samples)) {
+      if (done.has(name)) continue
+      done.add(name)
+      if (
+        !existsSync(join(this.globalDir, name)) &&
+        !existsSync(join(this.globalDir, `${name}.md`))
+      )
+        this.write(name, content)
+    }
+    writeFileSync(marker, JSON.stringify([...done].sort()), 'utf8')
   }
 
   private scan(dir: string, scope: SkillInfo['scope']): Found[] {

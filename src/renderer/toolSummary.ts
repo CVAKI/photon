@@ -15,10 +15,18 @@ const WORDS: Record<string, [string, string, string]> = {
   create_skill: ['Created', 'skill', 'skills']
 }
 
+/** Tools whose wording does not fit "<verb> a <noun>". */
+const SPECIAL: Record<string, { one: string; many: (n: number) => string }> = {
+  web_search: { one: 'Searched the web', many: (n) => `Searched the web ${n} times` },
+  fetch_url: { one: 'Read a web page', many: (n) => `Read ${n} web pages` },
+  delegate: { one: 'Delegated a task', many: (n) => `Delegated ${n} tasks` }
+}
+
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** "Ran a command", "Read a file": the label of one tool call. */
 export function rowLabel(name: string): string {
+  if (SPECIAL[name]) return SPECIAL[name].one
   const w = WORDS[name]
   return w ? `${w[0]} a ${w[1]}` : name
 }
@@ -28,6 +36,8 @@ export function summarize(items: { name: string }[]): string {
   const counts = new Map<string, number>()
   for (const i of items) counts.set(i.name, (counts.get(i.name) ?? 0) + 1)
   const parts = [...counts].map(([name, n]) => {
+    const sp = SPECIAL[name]
+    if (sp) return (n === 1 ? sp.one : sp.many(n)).replace(/^./, (c) => c.toLowerCase())
     const w = WORDS[name]
     if (!w) return n === 1 ? `used ${name}` : `used ${name} ×${n}`
     return n === 1 ? `${w[0].toLowerCase()} a ${w[1]}` : `${w[0].toLowerCase()} ${n} ${w[2]}`
@@ -42,7 +52,7 @@ export function preview(args: string): string {
     const a: unknown = JSON.parse(args)
     if (!a || typeof a !== 'object') return ''
     const o = a as Record<string, unknown>
-    const v = o['command'] ?? o['path'] ?? o['query'] ?? o['name'] ?? o['tool']
+    const v = o['agent'] ?? o['command'] ?? o['path'] ?? o['url'] ?? o['query'] ?? o['name'] ?? o['tool']
     if (typeof v !== 'string') return ''
     const one = v.split('\n')[0]!.trim()
     // long paths: keep the end, it is the part that tells files apart

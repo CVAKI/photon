@@ -1,3 +1,4 @@
+import { AGENT_LABELS } from '@shared/agents'
 import type { ChatItem } from './store/chat'
 
 // Plain-text exports so the user can paste a whole chat or terminal into a conversation for inspection.
@@ -30,7 +31,7 @@ export function chatToText(items: ChatItem[], now: Date = new Date()): string {
       case 'tool':
         out.push(
           [
-            `## Tool: ${i.name} [${i.status}]`,
+            `## Tool: ${i.agent ? `${AGENT_LABELS[i.agent]} · ` : ''}${i.name} [${i.status}]`,
             'Arguments:',
             fence(prettyArgs(i.args)),
             ...(i.output !== undefined ? ['Output:', fence(i.output)] : [])

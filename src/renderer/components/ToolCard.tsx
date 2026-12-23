@@ -1,3 +1,4 @@
+import { AGENT_LABELS } from '@shared/agents'
 import type { ToolItem } from '../toolSummary'
 import { preview, rowLabel } from '../toolSummary'
 import { CopyButton } from './CopyButton'
@@ -13,8 +14,9 @@ export function ToolCard({ item }: { item: ToolItem }): React.JSX.Element {
   const ms = useElapsed(item.startedAt, running, item.endedAt)
   const slow = running && ms !== null && ms >= SLOW_MS
   const time = ms === null ? '' : fmtElapsed(ms)
+  const who = item.agent ? `${AGENT_LABELS[item.agent]}: ` : ''
   const copy = (): string =>
-    [`${item.name} [${item.status}${time ? ' · ' + time : ''}]`, item.args, item.output ?? '']
+    [`${who}${item.name} [${item.status}${time ? ' · ' + time : ''}]`, item.args, item.output ?? '']
       .filter(Boolean)
       .join('\n')
   const hint = preview(item.args)
@@ -24,6 +26,7 @@ export function ToolCard({ item }: { item: ToolItem }): React.JSX.Element {
         <span className="tool-ico">
           {running ? <LogoSpinner size={13} /> : <span className="dot" />}
         </span>
+        {item.agent && <span className="agent-tag">{AGENT_LABELS[item.agent]}</span>}
         <span className="tool-name">{rowLabel(item.name)}</span>
         {hint && <code className="tool-hint">{hint}</code>}
         <span className="tool-time">{running ? `running ${time}` : time}</span>

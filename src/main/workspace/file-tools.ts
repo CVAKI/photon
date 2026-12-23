@@ -1,8 +1,9 @@
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
+import { dirname, isAbsolute, join, relative } from 'node:path'
 import type { ToolOutcome } from '@shared/agent-tools'
 import type { DirEntry } from '@shared/workspace'
 import type { WorkspaceService } from './workspace-service'
+import { JailError, resolveInside } from './path-jail'
 
 const MAX_FILE = 2 * 1024 * 1024
 const MAX_READ_LINES = 600
@@ -46,8 +47,24 @@ export class FileTools {
   constructor(
     private ws: WorkspaceService,
     /** Asks the user. Only an explicit yes deletes. */
-    private confirmDelete: (path: string) => Promise<boolean>
+    private confirmDelete: (path: string) => Promise<boolean>,
+    /** Folders the agent may only READ (for example the tools folder), never change. */
+    private readOnlyRoots: string[] = []
   ) {}
+
+  /** A path to read: the workspace first, then the read-only folders (absolute paths only). */
+  private readable(path: string): string {
+    try {
+      return this.ws.resolve(path)
+    } catch (e) {
+      if (!(e instanceof JailError) || !this.readOnlyRoots.length) throw e
+      try {
+        return resolveInside(this.readOnlyRoots, path)
+      } catch {
+        throw e // the original message names the workspace folders
+      }
+    }
+  }
 
   /** The Stop button: an approval answered after this is ignored. */
   interrupt(): void {
@@ -56,6 +73,17 @@ export class FileTools {
 
   /** For changes: .photon holds skills, which need the user's approval (create_skill). */
   private writable(path: string): string {
+    // the tools folder can be read but never changed: say so instead of "outside the allowed folders"
+    try {
+      // only an absolute path can point into it: a relative one is the workspace's
+      const ro = isAbsolute(path) ? resolveInside(this.readOnlyRoots, path) : ''
+      if (this.readOnlyRoots.length && ro)
+        throw new Error(
+          'That folder is read-only for the agent (it holds installed tools). Use install_tool and uninstall_tool; do not change it another way.'
+        )
+    } catch (e) {
+      if (!(e instanceof JailError)) throw e
+    }
     const full = this.ws.resolve(path)
     if (full.split(/[\\/]/).some((p) => p.toLowerCase() === '.photon'))
       throw new Error('The .photon folder cannot be changed with file tools. Use create_skill.')
@@ -63,7 +91,7 @@ export class FileTools {
   }
 
   async readFile(path: string, startLine?: number, endLine?: number): Promise<ToolOutcome> {
-    const full = this.ws.resolve(path)
+    const full = this.readable(path)
     const lines = (await readText(full)).replace(/^\uFEFF/, '').split(/\r?\n/)
     if (lines.length > 1 && lines.at(-1) === '') lines.pop()
     const from = startLine ?? 1
@@ -110,15 +138,18 @@ export class FileTools {
   }
 
   async listDir(path: string): Promise<ToolOutcome> {
-    const all = await this.entries(path)
+    const full = this.readable(path)
+    const all = (await readdir(full, { withFileTypes: true }))
+      .map((d) => ({ name: d.name, dir: d.isDirectory() }))
+      .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
     const shown = all.slice(0, MAX_ENTRIES).map((e) => (e.dir ? `${e.name}/` : e.name))
     if (all.length > shown.length) shown.push(`[… ${all.length - shown.length} more not shown]`)
-    return ok(`[${this.ws.resolve(path)}]\n${shown.join('\n') || '(empty folder)'}`)
+    return ok(`[${full}]\n${shown.join('\n') || '(empty folder)'}`)
   }
 
   /** Plain-text search (no regular expressions, so a bad pattern cannot freeze the app). */
   async search(query: string, path: string, ignoreCase: boolean): Promise<ToolOutcome> {
-    const root = this.ws.resolve(path)
+    const root = this.readable(path)
     const needle = ignoreCase ? query.toLowerCase() : query
     const found: string[] = []
     const folders = [root]

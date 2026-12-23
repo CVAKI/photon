@@ -4,20 +4,16 @@ import { TitleBar } from './components/TitleBar'
 import { NavRail } from './components/NavRail'
 import { TerminalPane } from './panes/TerminalPane'
 import { ChatPane } from './panes/ChatPane'
-import { Placeholder } from './panels/Placeholder'
 import { Providers } from './panels/Providers'
 import { Settings } from './panels/Settings'
 import { Skills } from './panels/Skills'
+import { Tools } from './panels/Tools'
 import { Memory } from './panels/Memory'
+import { Dashboard } from './panels/Dashboard'
 import { focusPane } from './focus'
-import { NAV_ITEMS, useUi, type NavId } from './store/ui'
+import { useUi } from './store/ui'
 import { useProviders } from './store/providers'
 import { useChat } from './store/chat'
-
-const WO: Record<Exclude<NavId, 'chat' | 'providers' | 'settings' | 'skills' | 'memory'>, string> = {
-  tools: 'WO-012',
-  dashboard: 'WO-014'
-}
 
 export function App(): React.JSX.Element {
   const { nav, theme, layout, setLayout, setNav } = useUi()
@@ -64,8 +60,6 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [setNav, termPanel])
 
-  const title = NAV_ITEMS.find((n) => n.id === nav)?.label ?? ''
-
   return (
     <div className="ide">
       <TitleBar />
@@ -98,10 +92,12 @@ export function App(): React.JSX.Element {
               <Skills />
             ) : nav === 'memory' ? (
               <Memory />
-            ) : nav === 'settings' ? (
-              <Settings />
+            ) : nav === 'tools' ? (
+              <Tools />
+            ) : nav === 'dashboard' ? (
+              <Dashboard />
             ) : (
-              <Placeholder title={title} wo={WO[nav]} />
+              <Settings />
             )}
           </Panel>
         </Group>

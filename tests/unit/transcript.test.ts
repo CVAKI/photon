@@ -16,12 +16,29 @@ describe('chatToText', () => {
     },
     { kind: 'tool', id: '4', name: 'run_command', args: 'not json', status: 'running' },
     { kind: 'notice', id: '5', text: 'Step limit', tone: 'error' },
-    { kind: 'approval', id: '6', action: 'rm -r x', reason: 'risky', decision: 'deny' }
+    {
+      kind: 'approval',
+      id: '6',
+      requestId: 'r6',
+      tool: 'run_command',
+      action: 'rm -r x',
+      reason: 'risky',
+      category: 'delete',
+      canAlways: true,
+      decision: 'deny'
+    }
   ]
   const text = chatToText(items, new Date('2026-12-16T00:00:00Z'))
 
   it('keeps every kind of item in order', () => {
-    const order = ['## You', '## Agent', '## Tool: run_command [ok]', '## Tool: run_command [running]', '## Notice (error)', '## Approval requested']
+    const order = [
+      '## You',
+      '## Agent',
+      '## Tool: run_command [ok]',
+      '## Tool: run_command [running]',
+      '## Notice (error)',
+      '## Approval requested'
+    ]
     let at = -1
     for (const h of order) {
       const n = text.indexOf(h, at + 1)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SkillInfo } from '@shared/skills'
 import { PanelHead } from '../components/PanelHead'
+import { Icon } from '../components/icons'
 import { MarkdownView } from '../components/MarkdownView'
 import { skillBody } from '../markdown'
 
@@ -81,10 +82,12 @@ export function Skills(): React.JSX.Element {
         {!edit && !view && (
           <button
             type="button"
-            className="btn ghost sm"
+            className="tb-btn sm"
+            title="New skill"
+            aria-label="New skill"
             onClick={() => setEdit({ id: null, content: TEMPLATE })}
           >
-            New skill
+            <Icon name="plus" />
           </button>
         )}
       </PanelHead>

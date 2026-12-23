@@ -17,7 +17,7 @@ import {
 } from '@shared/providers'
 import { createAdapter } from '../gateway/adapters'
 import { JsonFile, KeyStore, type Secrets } from '../gateway/key-store'
-import { Gateway } from '../gateway/gateway'
+import { Gateway, type GatewayTelemetry } from '../gateway/gateway'
 import { ProviderService } from '../gateway/provider-service'
 
 /** Electron safeStorage = Windows DPAPI: keys can only be decrypted by this Windows user. */
@@ -34,7 +34,8 @@ export interface ProviderBundle {
 
 /** The key store, the provider service and the gateway (key rotation + fallback) that sits on top. */
 export function createProviderService(
-  onEvent: (e: GatewayNotice) => void = () => undefined
+  onEvent: (e: GatewayNotice) => void = () => undefined,
+  telemetry?: GatewayTelemetry
 ): ProviderBundle {
   const store = new KeyStore(
     new JsonFile(join(app.getPath('userData'), 'providers.json')),
@@ -45,7 +46,8 @@ export function createProviderService(
     keysFor: (p) => holder.service!.keysFor(p),
     adapterFor: (id) => createAdapter(id),
     strategy: () => holder.service!.getStrategy(),
-    onEvent
+    onEvent,
+    telemetry
   })
   const service = new ProviderService({
     store,

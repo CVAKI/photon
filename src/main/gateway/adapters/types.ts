@@ -24,6 +24,8 @@ export interface ChatRequest {
   maxTokens?: number
   temperature?: number
   signal?: AbortSignal
+  /** Which chat this request belongs to. Only used for usage accounting and budgets; adapters ignore it. */
+  sessionId?: string
 }
 
 export type StreamChunk =

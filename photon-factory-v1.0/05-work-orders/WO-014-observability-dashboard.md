@@ -4,7 +4,7 @@
 - **Depends on:** WO-006
 - **Requirements:** FR-OBS-1, FR-OBS-2
 - **Estimate:** 2 days
-- **Status:** [ ] todo
+- **Status:** [~] built, waiting for the user's tests in the app
 
 ## Objective
 Make the gateway visible: usage, cost, latency, errors, key health.
@@ -17,9 +17,9 @@ Make the gateway visible: usage, cost, latency, errors, key health.
 - Price table JSON editable by user
 
 ## Acceptance criteria
-- [ ] Dashboard updates live during chat
-- [ ] Budget cap warns at 80% and blocks at 100% if enabled
-- [ ] Metrics queries stay fast with 100k rows
+- [x] Dashboard updates live during chat (unit-tested; live check in the app pending)
+- [x] Budget cap warns at 80% and blocks at 100% if enabled (unit-tested)
+- [x] Metrics queries stay fast with 100k rows (unit-tested)
 
 ## Input artifacts
 - `06-artifacts/memory.sql (usage, key_events)`

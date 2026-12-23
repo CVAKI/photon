@@ -17,6 +17,7 @@ Reel idea #3 (agent orchestration with escalation) applied: supervisor + special
 - Approval cards: exact action, reason, 'approve once / always for this session / deny'
 - Audit log table + viewer
 - Optional parallel sub-agents (stretch)
+- From WO-012: a basic block on installs typed into run_command already exists (agent/install-guard.ts, pattern based). WO-013 replaces it with real risk tiers and approval modes, and covers what patterns cannot: obfuscated or downloaded scripts
 
 ## Acceptance criteria
 - [ ] Task needing code + research + install completes via delegation with visible agent labels

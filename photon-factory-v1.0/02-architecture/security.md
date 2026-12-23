@@ -21,3 +21,9 @@
 - **Blocked**: `format`, `diskpart`, `Remove-Item -Recurse` on drive roots or system dirs, `reg delete HKLM`, credential dumping, disabling Defender.
 
 The classifier is rules-first (regex/AST of PowerShell tokens); optional LLM second opinion for ambiguous cases.
+
+## As built (WO-013 Part A)
+- `src/main/safety/classifier.ts` cuts a command into pieces (`;`, `&&`, `|`, new lines, `$( )`, `( )`, `{ }`), follows `$var = 'literal'`, decodes `-EncodedCommand`, reads nested `powershell -c` / `cmd /c`, and the worst piece decides. Anything it cannot read (a computed command name, a path built at run time) asks.
+- Tiers: **safe** (reads, work inside the allowed folders), **approval** (installs, downloads, deletes, outside the allowed folders, system changes, unknown programs), **blocked** (never runs). Each approval verdict says whether Auto mode may skip the card.
+- `src/main/safety/safety-service.ts` is the gate in front of every tool call: modes **Ask always**, **Ask for risky** (default), **Auto**; "Always for this session" rules (only for actions Auto may skip, cleared on a new chat or a mode change); files a command downloads are remembered, running one asks.
+- `audit_log` in `memory.db`: one row per tool call (tier, category, mode, decision, result), newest 5000 kept, viewer in Settings. Delete, skill and install dialogs stay as they are and are logged with the user's answer.

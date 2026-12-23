@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { AgentToolCall, KeyName } from '@shared/agent-tools'
 import type { AgentEvent } from '@shared/agent-events'
+import type { AgentId } from '@shared/agents'
 
 export type ChatItem =
   | { kind: 'user'; id: string; text: string }
@@ -10,6 +11,8 @@ export type ChatItem =
       id: string
       name: string
       args: string
+      /** The sub-agent that made this call, if any. */
+      agent?: AgentId
       status: 'running' | 'ok' | 'error'
       output?: string
       /** Date.now() when the call started / ended (for the seconds counter). */
@@ -20,9 +23,14 @@ export type ChatItem =
   | {
       kind: 'approval'
       id: string
+      /** The id main waits on. */
+      requestId: string
+      tool: string
       action: string
       reason: string
-      decision?: 'approve' | 'deny' | 'always'
+      category: string
+      canAlways: boolean
+      decision?: 'approve' | 'deny' | 'always' | 'stopped'
     }
 
 interface ChatState {
@@ -165,6 +173,7 @@ export const useChat = create<ChatState>((set, get) => {
               id: 't-' + e.id,
               name: e.name,
               args: e.args,
+              ...(e.agent ? { agent: e.agent } : {}),
               status: 'running',
               startedAt: Date.now()
             }
@@ -179,7 +188,29 @@ export const useChat = create<ChatState>((set, get) => {
         })
         break
       case 'notice':
+        // saved every turn, so it says nothing: only show memory lines that have news
+        if (e.text === 'Memory chat summary updated') break
         notice(e.text)
+        break
+      case 'approval_request':
+        set((s) => ({
+          items: [
+            ...s.items.map((i) => (i.kind === 'assistant' ? { ...i, streaming: false } : i)),
+            {
+              kind: 'approval',
+              id: 'ap-' + e.id,
+              requestId: e.id,
+              tool: e.tool,
+              action: e.action,
+              reason: e.reason,
+              category: e.category,
+              canAlways: e.canAlways
+            }
+          ]
+        }))
+        break
+      case 'approval_resolved':
+        patch('ap-' + e.id, { decision: e.decision === 'stopped' ? 'stopped' : e.decision })
         break
       case 'error':
         notice(e.message, 'error')
@@ -190,9 +221,11 @@ export const useChat = create<ChatState>((set, get) => {
           items: s.items.map((i) =>
             i.kind === 'assistant'
               ? { ...i, streaming: false }
-              : i.kind === 'tool' && i.status === 'running'
-                ? { ...i, status: 'error', output: i.output ?? 'Stopped.', endedAt: Date.now() }
-                : i
+              : i.kind === 'approval' && !i.decision
+                ? { ...i, decision: 'stopped' }
+                : i.kind === 'tool' && i.status === 'running'
+                  ? { ...i, status: 'error', output: i.output ?? 'Stopped.', endedAt: Date.now() }
+                  : i
           )
         }))
         break
@@ -247,6 +280,11 @@ export const useChat = create<ChatState>((set, get) => {
       window.photon?.agent.reset()
       set({ items: [], busy: false })
     },
-    decide: (id, decision) => patch(id, { decision })
+    decide: (id, decision) => {
+      const item = get().items.find((i) => i.id === id)
+      if (item?.kind !== 'approval' || item.decision) return
+      patch(id, { decision })
+      void window.photon?.safety.decide(item.requestId, decision)
+    }
   }
 })

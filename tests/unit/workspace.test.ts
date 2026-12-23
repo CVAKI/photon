@@ -18,6 +18,7 @@ let base: string
 let root: string
 let outside: string
 let ws: WorkspaceService
+let readOnly: string
 let approve: () => Promise<boolean>
 let calls: Record<string, unknown>[]
 let tools: ToolRegistry
@@ -27,6 +28,9 @@ beforeEach(() => {
   root = join(base, 'ws')
   outside = join(base, 'outside')
   mkdirSync(outside)
+  readOnly = join(base, 'tools')
+  mkdirSync(readOnly)
+  writeFileSync(join(readOnly, 'readme.txt'), 'installed tool')
   writeFileSync(join(outside, 'secret.txt'), 'secret')
   ws = new WorkspaceService(join(base, 'cfg', 'workspace.json'), root)
   approve = () => Promise.resolve(false)
@@ -38,7 +42,7 @@ beforeEach(() => {
     },
     interrupt: () => {}
   }
-  const files = new FileTools(ws, () => approve())
+  const files = new FileTools(ws, () => approve(), [readOnly])
   tools = new ToolRegistry(terminal, files, () => ws.root())
 })
 afterEach(() => rmSync(base, { recursive: true, force: true }))
@@ -155,5 +159,27 @@ describe('workspace', () => {
     const next = new WorkspaceService(join(base, 'cfg', 'workspace.json'), root)
     expect(next.info()).toEqual(ws.info())
     expect(() => next.setRoot('/')).toThrow()
+  })
+})
+
+describe('read-only tools folder', () => {
+  it('can be read and listed, searched, but never changed', async () => {
+    const file = join(readOnly, 'readme.txt')
+    expect((await run('read_file', { path: file })).text).toContain('installed tool')
+    expect((await run('list_dir', { path: readOnly })).text).toContain('readme.txt')
+    expect((await run('search_files', { query: 'installed', path: readOnly })).text).toContain(
+      'readme.txt'
+    )
+    const w = await run('write_file', { path: file, content: 'x' })
+    expect(w.ok).toBe(false)
+    expect(w.text).toContain('read-only')
+    expect((await run('write_file', { path: 'plain.txt', content: 'x' })).ok).toBe(true)
+    expect((await run('edit_file', { path: file, oldText: 'installed', newText: 'x' })).ok).toBe(
+      false
+    )
+    expect((await run('delete_file', { path: file })).ok).toBe(false)
+  })
+  it('does not open other folders outside the workspace', async () => {
+    expect((await run('read_file', { path: join(outside, 'secret.txt') })).ok).toBe(false)
   })
 })

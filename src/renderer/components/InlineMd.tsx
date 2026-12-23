@@ -1,19 +1,31 @@
 import { Fragment } from 'react'
+import { parseInline, type Inline } from '../markdown'
 
-// Minimal, safe inline markdown for chat text: **bold** and `code`. No HTML is ever injected.
-const TOKEN = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g
+// Safe inline markdown: bold, italic, `code` and web links. No HTML is ever injected; links open in
+// the system browser (the main process routes every new window there and blocks in-app navigation).
+function render(nodes: Inline[]): React.ReactNode[] {
+  return nodes.map((n, i) => {
+    switch (n.t) {
+      case 'text':
+        return <Fragment key={i}>{n.v}</Fragment>
+      case 'code':
+        return <code key={i}>{n.v}</code>
+      case 'bold':
+        return <strong key={i}>{render(n.c)}</strong>
+      case 'em':
+        return <em key={i}>{render(n.c)}</em>
+      case 'del':
+        return <del key={i}>{render(n.c)}</del>
+      case 'link':
+        return (
+          <a key={i} href={n.href} target="_blank" rel="noreferrer noopener" title={n.href}>
+            {render(n.c)}
+          </a>
+        )
+    }
+  })
+}
 
 export function InlineMd({ text }: { text: string }): React.JSX.Element {
-  const parts = text.split(TOKEN)
-  return (
-    <>
-      {parts.map((p, i) => {
-        if (p.length > 4 && p.startsWith('**') && p.endsWith('**'))
-          return <strong key={i}>{p.slice(2, -2)}</strong>
-        if (p.length > 2 && p.startsWith('`') && p.endsWith('`'))
-          return <code key={i}>{p.slice(1, -1)}</code>
-        return <Fragment key={i}>{p}</Fragment>
-      })}
-    </>
-  )
+  return <>{render(parseInline(text))}</>
 }

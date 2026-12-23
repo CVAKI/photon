@@ -436,3 +436,97 @@ describe('refused paths', () => {
     expect(t.events.some((e) => e.type === 'notice' && e.text.includes('refused'))).toBe(true)
   })
 })
+
+describe('web check when the model is unsure', () => {
+  const webTools = {
+    defs: () => [
+      { name: 'run_command', description: 'run', parameters: {} },
+      { name: 'web_search', description: 'search', parameters: {} }
+    ],
+    names: () => ['run_command', 'web_search']
+  }
+
+  it('sends one nudge when a plain answer admits it does not know, then answers from the search', async () => {
+    const { rt, events, requests } = setup(
+      [
+        text("I'm not sure what the latest Foo version is."),
+        call('c1', 'web_search', { query: 'foo latest version' }),
+        text('Foo 3.2 (https://foo.dev).')
+      ],
+      { ...webTools, execute: async () => ({ ok: true, text: 'results' }) }
+    )
+    await rt.run('What is the latest Foo version?')
+    expect(events.some((e) => e.type === 'notice' && /Searching the web/.test(e.text))).toBe(true)
+    expect(events.filter((e) => e.type === 'tool_start')).toHaveLength(1)
+    const nudge = requests[1]!.messages.at(-1)!
+    expect(nudge.role).toBe('user')
+    expect(String(nudge.content)).toMatch(/web_search/)
+  })
+
+  it('nudges only once per message', async () => {
+    const { rt, requests } = setup(
+      [text('I do not know.'), text("I still don't know."), text('x')],
+      webTools
+    )
+    await rt.run('What is Foo?')
+    expect(requests).toHaveLength(2)
+  })
+
+  it('does not nudge a confident answer, an answer after tool work, or a model without web_search', async () => {
+    const a = setup([text('Foo is 3.2.')], webTools)
+    await a.rt.run('q')
+    expect(a.requests).toHaveLength(1)
+
+    const b = setup(
+      [call('c1', 'run_command', { command: 'ls' }), text("I'm not sure why it failed.")],
+      webTools
+    )
+    await b.rt.run('q')
+    expect(b.requests).toHaveLength(2)
+
+    const c = setup([text("I don't know.")])
+    await c.rt.run('q')
+    expect(c.requests).toHaveLength(1)
+  })
+})
+
+describe('soundsUnsure', () => {
+  it('matches admissions and ignores normal sentences', async () => {
+    const { soundsUnsure } = await import('../../src/main/agent/unsure')
+    for (const t of [
+      "I don't know the answer to that.",
+      "I'm not sure which version is current.",
+      'I am unable to verify this.',
+      'As of my knowledge cutoff, it was 2.1.',
+      "I can't browse the internet."
+    ])
+      expect(soundsUnsure(t), t).toBe(true)
+    for (const t of ['Node 26 is the current LTS.', 'Use the tabs setting.', 'The test passed.'])
+      expect(soundsUnsure(t), t).toBe(false)
+  })
+})
+
+describe('empty memory line', () => {
+  it('shows no notice when nothing was recalled', async () => {
+    const events: AgentEvent[] = []
+    const rt = new AgentRuntime({
+      stream: () =>
+        (async function* () {
+          yield { type: 'text', text: 'ok' } as StreamChunk
+          yield { type: 'end' } as StreamChunk
+        })(),
+      resolveChain: async () => CHAIN,
+      tools: {
+        defs: () => [],
+        names: () => [],
+        execute: async () => ({ ok: true, text: '' }),
+        interrupt: () => undefined
+      },
+      workspace: () => 'C:\\work',
+      emit: (e) => events.push(e),
+      recall: async () => ({ prompt: '', sources: '' })
+    })
+    await rt.run('hi')
+    expect(events.some((e) => e.type === 'notice')).toBe(false)
+  })
+})

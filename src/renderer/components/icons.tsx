@@ -54,6 +54,49 @@ const PATHS: Record<string, React.JSX.Element> = {
       <path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15" />
     </>
   ),
+  folder: (
+    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-10Z" />
+  ),
+  files: (
+    <>
+      <path d="M14 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8l-5-5Z" />
+      <path d="M14 3v5h5M9 13h6M9 17h6" />
+    </>
+  ),
+  explorer: (
+    <>
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10" />
+      <path d="M3.5 19 6 11.5h15.5L19 19H3.5Z" />
+    </>
+  ),
+  vscode: (
+    <>
+      <path d="m16 4 4 2v12l-4 2-9-7.5L16 4Z" />
+      <path d="m16 4-9 7.5M16 20l-9-7.5M4 9l3 2.5L4 14V9Z" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16M10 11v6M14 11v6" />
+      <path d="M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5h6V7" />
+    </>
+  ),
+  update: <path d="M12 20V9m0 0-4 4m4-4 4 4M5 4h14" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  download: <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />,
+  refresh: <path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
+    </>
+  ),
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   newchat: (
     <>
@@ -75,7 +118,18 @@ export type IconName =
   | 'caret'
   | 'copy'
   | 'check'
+  | 'info'
+  | 'globe'
   | 'newchat'
+  | 'folder'
+  | 'files'
+  | 'explorer'
+  | 'vscode'
+  | 'plus'
+  | 'download'
+  | 'refresh'
+  | 'trash'
+  | 'update'
 
 export function Icon({
   name,

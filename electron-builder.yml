@@ -1,6 +1,9 @@
-# Stub — finished in WO-015
 appId: com.photon.app
 productName: Phot(γ)n
+# ASCII file names; the γ stays in the visible name.
+executableName: Photon
+# node-pty 1.1.0 ships ready-made Windows binaries, so nothing needs compiling.
+npmRebuild: false
 directories:
   output: dist
 files:
@@ -8,10 +11,16 @@ files:
   - package.json
 asarUnpack:
   - node_modules/node-pty/**
-  - node_modules/better-sqlite3/**
 win:
   target: nsis
   icon: resources/icon.ico
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  artifactName: Photon-Setup-${version}.${ext}
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  shortcutName: Phot(γ)n
+extraResources:
+  - from: resources/splash
+    to: splash

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { DirEntry } from '@shared/workspace'
 import { useWorkspace } from '../store/workspace'
+import { Icon, type IconName } from './icons'
 
 function Folder({ path }: { path: string }): React.JSX.Element {
   const [entries, setEntries] = useState<DirEntry[] | null>(null)
@@ -43,6 +44,32 @@ function Folder({ path }: { path: string }): React.JSX.Element {
   )
 }
 
+function IconBtn({
+  icon,
+  label,
+  onClick,
+  pressed
+}: {
+  icon: IconName
+  label: string
+  onClick: () => void
+  pressed?: boolean
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className={'tb-btn bordered' + (pressed ? ' on' : '')}
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+    >
+      <Icon name={icon} />
+    </button>
+  )
+}
+
+/** Change folder, file tree, Explorer and VS Code as one row of same-size icon buttons (lives in Settings). */
 export function WorkspaceBar(): React.JSX.Element | null {
   const { info, load, pick } = useWorkspace()
   const [tree, setTree] = useState(false)
@@ -53,40 +80,27 @@ export function WorkspaceBar(): React.JSX.Element | null {
   if (!info) return null
   return (
     <div className="ws">
-      <div className="ws-bar">
-        <span className="ws-path" title={info.root}>
-          {info.root}
-        </span>
-        <button type="button" className="btn" onClick={() => void pick()}>
-          Change…
-        </button>
-        <button
-          type="button"
-          className="btn"
+      <div className="ws-tools">
+        <IconBtn icon="folder" label="Change folder…" onClick={() => void pick()} />
+        <IconBtn
+          icon="files"
+          label="Show files"
+          pressed={tree}
           onClick={() => setTree((t) => !t)}
-          aria-pressed={tree}
-        >
-          Files
-        </button>
+        />
         {tree && (
-          <button type="button" className="btn" onClick={() => setVersion((v) => v + 1)}>
-            Refresh
-          </button>
+          <IconBtn icon="refresh" label="Refresh files" onClick={() => setVersion((v) => v + 1)} />
         )}
-        <button
-          type="button"
-          className="btn"
+        <IconBtn
+          icon="explorer"
+          label="Open in File Explorer"
           onClick={() => void window.photon!.workspace.open('explorer')}
-        >
-          Explorer
-        </button>
-        <button
-          type="button"
-          className="btn"
+        />
+        <IconBtn
+          icon="vscode"
+          label="Open in VS Code"
           onClick={() => void window.photon!.workspace.open('vscode')}
-        >
-          VS Code
-        </button>
+        />
       </div>
       {tree && (
         <div className="ws-files">

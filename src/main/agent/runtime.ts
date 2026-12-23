@@ -1,12 +1,25 @@
 import { randomUUID } from 'node:crypto'
 import type { ToolOutcome } from '@shared/agent-tools'
+import { AGENT_LABELS } from '@shared/agents'
 import type { AgentEvent } from '@shared/agent-events'
 import type { ChainStep } from '@shared/providers'
 import type { ChatMessage, ChatRequest, StreamChunk } from '../gateway/adapters'
 import { ProviderError } from '../gateway/errors'
 import { buildSystemPrompt } from './prompt'
 import { compact, SUMMARY_PROMPT } from '../memory/compactor'
+import { soundsUnsure, WEB_NUDGE } from './unsure'
 import type { ToolHost } from './tools'
+import {
+  availableAgents,
+  DELEGATE,
+  delegateDef,
+  MAX_DELEGATIONS,
+  namedAgents,
+  ownerOf,
+  runDelegation,
+  SUPERVISOR_NOTE,
+  type DelegationResult
+} from './orchestrator'
 
 export interface RuntimeDeps {
   /** The gateway stream: key rotation and provider fallback happen behind it. */
@@ -31,6 +44,10 @@ export interface RuntimeDeps {
   learn?(sessionId: string, user: string, answer: string): Promise<string | null> | void
   /** Older turns are summarized once the history is about this many tokens. */
   contextLimit?: number
+  /** WO-013 Part B: offer the delegate tool (specialist sub-agents). */
+  delegation?: boolean
+  /** Called after each delegation, for the audit log. */
+  onDelegate?(info: { agent: string; task: string; ok: boolean }): void
 }
 
 const ABORT = Symbol('abort')
@@ -85,6 +102,11 @@ export class AgentRuntime {
     return this.active !== null
   }
 
+  /** The id of the current chat (budgets per chat are measured against it). */
+  get session(): string {
+    return this.sessionId
+  }
+
   get messages(): readonly ChatMessage[] {
     return this.history
   }
@@ -95,6 +117,7 @@ export class AgentRuntime {
     this.history = []
     this.recalled = ''
     this.seen.clear()
+    this.d.tools.newSession?.()
     this.sessionId = randomUUID()
   }
 
@@ -137,7 +160,7 @@ export class AgentRuntime {
       await this.shrink(chain, ac.signal, aborted)
       const memory = await this.d.recall?.(text, this.sessionId).catch(() => null)
       this.recalled = memory?.prompt ?? ''
-      if (memory) emit({ type: 'notice', text: memory.sources })
+      if (memory?.sources.trim()) emit({ type: 'notice', text: memory.sources })
       if (ac.signal.aborted) {
         reason = 'stopped'
         return
@@ -147,6 +170,15 @@ export class AgentRuntime {
       let nudges = 0
       let repeats = 0
       let refusal = ''
+      let refusalNotice = ''
+      let toolCalls = 0
+      let delegations = 0
+      // which specialists really ran: shown by the app, so the answer cannot claim more
+      const ran = new Set<string>()
+      // specialists the user named: the main agent may not do their part before they have run
+      let waiting = namedAgents(text, this.specialists())
+      let searched = false
+      const canSearch = this.d.tools.names().includes('web_search')
       for (;;) {
         if (ac.signal.aborted) {
           reason = 'stopped'
@@ -188,7 +220,22 @@ export class AgentRuntime {
           content: step.text,
           ...(step.calls.length ? { toolCalls: step.calls } : {})
         })
+        if (
+          !step.calls.length &&
+          canSearch &&
+          !searched &&
+          toolCalls === 0 &&
+          soundsUnsure(step.text)
+        ) {
+          // A plain answer that admits it does not know: check the web once before giving up.
+          searched = true
+          emit({ type: 'notice', text: 'Not sure about that. Searching the web to check.' })
+          this.add({ role: 'user', content: WEB_NUDGE })
+          continue
+        }
         if (!step.calls.length) {
+          if (ran.size)
+            emit({ type: 'notice', text: `Sub-agents that ran: ${[...ran].join(', ')}.` })
           // runs after the turn ends; its result is one line for the chat
           void Promise.resolve(this.d.learn?.(this.sessionId, text, step.text))
             .then((line) => {
@@ -197,6 +244,7 @@ export class AgentRuntime {
             .catch(() => undefined)
           break
         }
+        toolCalls += step.calls.length
         for (const call of step.calls) {
           if (refusal) {
             this.add({
@@ -215,19 +263,34 @@ export class AgentRuntime {
             })
             continue
           }
+          const delegating = call.name === DELEGATE && this.specialists().length > 0
           emit({
             type: 'tool_start',
             id: call.id,
             name: call.name,
             args: typeof call.args === 'string' ? call.args : JSON.stringify(call.args)
           })
-          const out = await Promise.race([
-            this.d.tools.execute(call.name, call.args),
-            aborted.then((): ToolOutcome => ({
-              ok: false,
-              text: 'Cancelled: the user pressed Stop.'
-            }))
-          ])
+          const owner = delegating ? undefined : ownerOf(call.name, waiting)
+          // a delegation watches the abort signal itself, so its report survives Stop
+          const out = owner
+            ? {
+                ok: false,
+                text: `ERROR: Not run. The user gave this part to ${AGENT_LABELS[owner]}. Call delegate with agent "${owner}" and put everything it needs in task. Do not do it yourself.`
+              }
+            : delegating
+              ? await this.delegate(call.args, chain, ac.signal, ++delegations)
+              : await Promise.race([
+                  this.d.tools.execute(call.name, call.args),
+                  aborted.then((): ToolOutcome => ({
+                    ok: false,
+                    text: 'Cancelled: the user pressed Stop.'
+                  }))
+                ])
+          const agent = delegating ? (out as DelegationResult).agent : undefined
+          if (agent) {
+            ran.add(AGENT_LABELS[agent])
+            waiting = waiting.filter((id) => id !== agent)
+          }
           let text = limitResult(out.text, this.maxResultChars)
           if (call.name === 'run_command') {
             // the run time and PowerShell's line wrapping and padding differ between identical runs
@@ -242,7 +305,10 @@ export class AgentRuntime {
           }
           emit({ type: 'tool_end', id: call.id, ok: out.ok, output: text })
           this.add({ role: 'tool', toolCallId: call.id, content: text })
-          if (out.refused) refusal = out.text
+          if (out.refused) {
+            refusal = out.text
+            refusalNotice = out.notice ?? ''
+          }
         }
         if (ac.signal.aborted) {
           reason = 'stopped'
@@ -252,7 +318,9 @@ export class AgentRuntime {
         if (refusal) {
           emit({
             type: 'notice',
-            text: `Stopped: a path was refused and nothing was done there. ${refusal.replace(/^ERROR: /, '').split(' Do not use')[0]} Add the folder under Settings, or send a new message.`
+            text: refusalNotice
+              ? `Stopped: ${refusalNotice}`
+              : `Stopped: a path was refused and nothing was done there. ${refusal.replace(/^ERROR: /, '').split(' Do not use')[0]} Add the folder under Settings, or send a new message.`
           })
           reason = 'error'
           break
@@ -277,6 +345,36 @@ export class AgentRuntime {
       if (reason === 'done') this.seen.clear()
       emit({ type: 'turn_end', reason })
     }
+  }
+
+  private specialists(): ReturnType<typeof availableAgents> {
+    return this.d.delegation ? availableAgents(this.d.tools.names()) : []
+  }
+
+  private async delegate(
+    args: unknown,
+    chain: ChainStep[],
+    signal: AbortSignal,
+    count: number
+  ): Promise<ToolOutcome> {
+    if (count > MAX_DELEGATIONS)
+      return {
+        ok: false,
+        text: `ERROR: ${MAX_DELEGATIONS} delegations is the limit for one message. Finish the work yourself or report where it stands.`
+      }
+    const out: DelegationResult = await runDelegation(args, {
+      stream: (req) => this.d.stream(chain, req),
+      tools: this.d.tools,
+      workspace: this.d.workspace(),
+      signal,
+      maxTokens: this.maxTokens,
+      limit: (t) => limitResult(t, this.maxResultChars),
+      emit: this.d.emit,
+      extra: this.d.promptExtra?.() ?? [],
+      id: `d${++this.seq}`
+    })
+    if (out.agent) this.d.onDelegate?.({ agent: out.agent, task: out.task ?? '', ok: out.ok })
+    return out
   }
 
   /** Compaction. If it fails, the history stays as it is. */
@@ -326,20 +424,26 @@ export class AgentRuntime {
     calls: { id: string; name: string; args: unknown }[]
   } | null> {
     const stepId = `s${++this.seq}`
+    const agents = this.specialists()
+    const defs = [...this.d.tools.defs(), ...(agents.length ? [delegateDef(agents)] : [])]
     const messages: ChatMessage[] = [
       {
         role: 'system',
         content: buildSystemPrompt({
           workspace: this.d.workspace(),
-          tools: this.d.tools.defs(),
-          extra: [...(this.d.promptExtra?.() ?? []), ...(this.recalled ? [this.recalled] : [])]
+          tools: defs,
+          extra: [
+            ...(agents.length ? [SUPERVISOR_NOTE] : []),
+            ...(this.d.promptExtra?.() ?? []),
+            ...(this.recalled ? [this.recalled] : [])
+          ]
         })
       },
       ...this.history
     ]
     const source = this.d.stream(chain, {
       messages,
-      tools: this.d.tools.defs(),
+      tools: defs,
       maxTokens: this.maxTokens,
       signal
     })

@@ -64,6 +64,20 @@ const api: PhotonApi = {
     save: (id, content) => ipcRenderer.invoke(IPC.skillSave, { id, content }),
     remove: (id) => ipcRenderer.invoke(IPC.skillDelete, id)
   },
+  safety: {
+    state: () => ipcRenderer.invoke(IPC.safetyState),
+    setMode: (mode) => ipcRenderer.invoke(IPC.safetySetMode, mode),
+    decide: (id, decision) => ipcRenderer.invoke(IPC.agentApproval, { id, decision }),
+    audit: (query) => ipcRenderer.invoke(IPC.safetyAudit, query ?? {}),
+    clearAudit: () => ipcRenderer.invoke(IPC.safetyAuditClear)
+  },
+  tools: {
+    state: () => ipcRenderer.invoke(IPC.toolsState),
+    uninstall: (id) => ipcRenderer.invoke(IPC.toolsUninstall, id),
+    update: (id) => ipcRenderer.invoke(IPC.toolsUpdate, id),
+    setGithubToken: (token) => ipcRenderer.invoke(IPC.toolsToken, token),
+    openFolder: () => ipcRenderer.invoke(IPC.toolsOpenFolder)
+  },
   memory: {
     state: (query) => ipcRenderer.invoke(IPC.memoryState, query),
     add: (kind, content) => ipcRenderer.invoke(IPC.memoryAdd, { kind, content }),
@@ -72,6 +86,19 @@ const api: PhotonApi = {
     removeSession: (id) => ipcRenderer.invoke(IPC.memorySessionDelete, id),
     setSettings: (settings) => ipcRenderer.invoke(IPC.memorySettings, settings),
     export: (format) => ipcRenderer.invoke(IPC.memoryExport, format)
+  },
+  telemetry: {
+    summary: (range) => ipcRenderer.invoke(IPC.telemetrySummary, { range }),
+    settings: () => ipcRenderer.invoke(IPC.telemetrySettings),
+    setBudget: (budget) => ipcRenderer.invoke(IPC.telemetrySetBudget, budget),
+    setPrices: (json) => ipcRenderer.invoke(IPC.telemetrySetPrices, { json }),
+    setOtel: (config) => ipcRenderer.invoke(IPC.telemetrySetOtel, config),
+    clear: () => ipcRenderer.invoke(IPC.telemetryClear),
+    onChange: (cb) => {
+      const h = (): void => cb()
+      ipcRenderer.on(IPC.telemetryChanged, h)
+      return () => ipcRenderer.removeListener(IPC.telemetryChanged, h)
+    }
   },
   provider: {
     saveKey: (input) => ipcRenderer.invoke(IPC.providerSaveKey, input),

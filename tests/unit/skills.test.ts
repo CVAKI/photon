@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ToolRegistry } from '../../src/main/agent/tools'
 import { SAMPLE_SKILLS } from '../../src/main/skills/samples'
-import { SkillService } from '../../src/main/skills/skill-service'
+import { parseSkill, SkillService } from '../../src/main/skills/skill-service'
 import { FileTools } from '../../src/main/workspace/file-tools'
 import { WorkspaceService } from '../../src/main/workspace/workspace-service'
 
@@ -29,8 +29,9 @@ beforeEach(() => {
 afterEach(() => rmSync(base, { recursive: true, force: true }))
 
 describe('skills', () => {
-  it('ships the two samples and lists only name and description in the prompt', () => {
-    expect(skills.list().map((s) => s.name)).toEqual(['code-review', 'git-tool-hunter'])
+  it('ships the default skills and lists only name and description in the prompt', () => {
+    expect(skills.list().map((s) => s.name)).toEqual(Object.keys(SAMPLE_SKILLS).sort())
+    expect(skills.list().some((s) => s.error)).toBe(false)
     const index = skills.promptIndex().join()
     expect(index).toContain('- code-review: Review code')
     expect(index).not.toContain('# Code Review')
@@ -71,6 +72,74 @@ describe('skills', () => {
     expect(() => skills.save(null, md('code-review'))).toThrow('already exists')
     skills.save(null, md('new-one'))
     skills.remove('global:new-one')
-    expect(skills.list()).toHaveLength(2)
+    expect(skills.list()).toHaveLength(Object.keys(SAMPLE_SKILLS).length)
+  })
+})
+
+describe('default skills', () => {
+  const PACK = [
+    'code-debugging',
+    'data-analysis',
+    'docx-create',
+    'file-reading',
+    'frontend-design',
+    'pdf-create',
+    'pdf-reading-ocr',
+    'pptx-create',
+    'skill-creator',
+    'web-research',
+    'xlsx-create'
+  ]
+  let dir: string
+  const make = (samples: Record<string, string>): SkillService =>
+    new SkillService(join(dir, 'global'), () => join(dir, 'ws'), samples)
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'photon-def-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('includes the whole pack, each one valid, small and written for Windows', () => {
+    for (const n of PACK) expect(Object.keys(SAMPLE_SKILLS)).toContain(n)
+    for (const [name, text] of Object.entries(SAMPLE_SKILLS)) {
+      expect(parseSkill(text).name).toBe(name)
+      expect(text.length).toBeLessThan(100_000)
+      expect(parseSkill(text).description.length).toBeLessThanOrEqual(500)
+    }
+    for (const n of PACK) {
+      const t = SAMPLE_SKILLS[n]!
+      const body = t.replace(/^> \*\*In Photon.*$/m, '') // the note itself names the Linux things to avoid
+      expect(body).not.toMatch(/\/mnt\/user-data|python3|apt-get|2>\/dev\/null|<<'/)
+      expect(t).toContain('In Photon')
+    }
+  })
+
+  it('an existing install gets the new defaults but not the ones it deleted', () => {
+    // an install from before the marker file: only the two original samples, and the user deleted one
+    const old = {
+      'code-review': SAMPLE_SKILLS['code-review']!,
+      'git-tool-hunter': SAMPLE_SKILLS['git-tool-hunter']!
+    }
+    make(old).remove('global:git-tool-hunter')
+    const after = make(SAMPLE_SKILLS)
+    const names = after.list().map((s) => s.name)
+    expect(names).not.toContain('git-tool-hunter')
+    expect(names).toContain('code-review')
+    for (const n of PACK) expect(names).toContain(n)
+  })
+
+  it('never overwrites an edited default and never brings back a deleted one', () => {
+    const first = make(SAMPLE_SKILLS)
+    first.save('global:pdf-create', md('pdf-create'))
+    first.remove('global:web-research')
+    const again = make(SAMPLE_SKILLS)
+    expect(again.list().map((s) => s.name)).not.toContain('web-research')
+    expect(again.read('global:pdf-create')).toBe(md('pdf-create'))
+  })
+
+  it('does not replace a skill the user already made with a default name', () => {
+    mkdirSync(join(dir, 'global', 'docx-create'), { recursive: true })
+    writeFileSync(join(dir, 'global', 'docx-create', 'SKILL.md'), md('docx-create'))
+    const s = make(SAMPLE_SKILLS)
+    expect(s.read('global:docx-create')).toBe(md('docx-create'))
   })
 })

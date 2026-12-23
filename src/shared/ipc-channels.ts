@@ -41,6 +41,26 @@ export const IPC = {
   memorySessionDelete: 'memory:session-delete',
   memorySettings: 'memory:settings',
   memoryExport: 'memory:export',
+  // WO-013: safety
+  safetyState: 'safety:state',
+  safetySetMode: 'safety:set-mode',
+  safetyAudit: 'safety:audit',
+  safetyAuditClear: 'safety:audit-clear',
+  agentApproval: 'agent:approval',
+  // WO-014: telemetry
+  telemetrySummary: 'telemetry:summary',
+  telemetrySettings: 'telemetry:settings',
+  telemetrySetBudget: 'telemetry:set-budget',
+  telemetrySetPrices: 'telemetry:set-prices',
+  telemetrySetOtel: 'telemetry:set-otel',
+  telemetryClear: 'telemetry:clear',
+  telemetryChanged: 'telemetry:changed', // main -> renderer
+  // WO-012: tools
+  toolsState: 'tools:state',
+  toolsUninstall: 'tools:uninstall',
+  toolsUpdate: 'tools:update',
+  toolsToken: 'tools:token',
+  toolsOpenFolder: 'tools:open-folder',
   // WO-005: providers
   providerSaveKey: 'provider:save-key',
   providerListKeys: 'provider:list-keys',

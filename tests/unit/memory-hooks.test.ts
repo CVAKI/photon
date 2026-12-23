@@ -51,7 +51,7 @@ describe('memory learning notices', () => {
   })
   it('says when the reply cannot be read', async () => {
     const { hooks } = setup('Sure, here is some advice')
-    expect(await hooks.learn!('s', 'hi', 'hello')).toContain('could not read')
+    expect(await hooks.learn!('s', 'hi', 'hello')).toContain('could not be read')
   })
   it('says when the request fails', async () => {
     const { hooks } = setup(new Error('boom'))
@@ -72,5 +72,57 @@ describe('memory learning notices', () => {
     expect(next?.prompt).toContain('Last chat in this workspace')
     expect(next?.prompt).toContain('Open: accents')
     expect(next?.sources).toContain('Last chat')
+  })
+
+  it('a reply cut off mid-sentence is asked for again, and the complete answer is used', async () => {
+    const memory = new MemoryService(':memory:')
+    memory.setSettings({ enabled: true, autoExtract: true })
+    let calls = 0
+    const hooks = createMemoryHooks(
+      memory,
+      async function* () {
+        calls++
+        yield {
+          type: 'text',
+          text:
+            calls === 1
+              ? '{"summary": "Goal: Generate a test plan for the tool hunter. Decisions: run the winget tests first, then the Tools panel and the fix'
+              : '{"summary": "Testing the tool hunter; winget tests done.", "memories": []}'
+        }
+      } as never,
+      async () => [],
+      () => ''
+    )
+    hooks.persist!('s', { role: 'user', content: 'test plan' })
+    const line = await hooks.learn!('s', 'test plan', 'ok')
+    expect(calls).toBe(2)
+    expect(line).toContain('chat summary updated')
+    expect(memory.summaryOf('s')).toBe('Testing the tool hunter; winget tests done.')
+  })
+  it('keeps the complete part of a cut reply when the second try fails too', async () => {
+    const memory = new MemoryService(':memory:')
+    memory.setSettings({ enabled: true, autoExtract: true })
+    const cut =
+      '{"summary": "Goal: Generate a test plan. Decisions: run the winget tests first, then the Tools panel and the fix'
+    const hooks = createMemoryHooks(
+      memory,
+      async function* () {
+        yield { type: 'text', text: cut }
+      } as never,
+      async () => [],
+      () => ''
+    )
+    hooks.persist!('s', { role: 'user', content: 'test plan' })
+    expect(await hooks.learn!('s', 'test plan', 'ok')).toContain('chat summary updated')
+    expect(memory.summaryOf('s')).toContain('Goal: Generate a test plan.')
+  })
+  it('an unreadable reply still leaves a short summary instead of nothing', async () => {
+    const { memory, hooks } = setup('Sure, here is some advice')
+    hooks.persist!('s', { role: 'user', content: 'please plan the tests' })
+    await hooks.learn!('s', 'please plan the tests for the tool hunter', 'ok')
+    expect(memory.summaryOf('s')).toContain('please plan the tests')
+    expect(await hooks.learn!('s', 'again', 'ok')).toContain(
+      'it answered: “Sure, here is some advice”'
+    )
   })
 })

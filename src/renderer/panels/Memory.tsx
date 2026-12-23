@@ -6,6 +6,7 @@ import {
   type MemoryState
 } from '@shared/memory'
 import { PanelHead } from '../components/PanelHead'
+import { Icon } from '../components/icons'
 
 export function Memory(): React.JSX.Element {
   const [state, setState] = useState<MemoryState | null>(null)
@@ -67,17 +68,23 @@ export function Memory(): React.JSX.Element {
       <PanelHead title="Memory">
         <button
           type="button"
-          className="btn ghost sm"
+          className="tb-btn sm"
+          title="Export as Markdown"
+          aria-label="Export as Markdown"
           onClick={() => void window.photon?.memory.export('md')}
         >
-          Export MD
+          <Icon name="download" />
+          <span className="tb-tag">MD</span>
         </button>
         <button
           type="button"
-          className="btn ghost sm"
+          className="tb-btn sm"
+          title="Export as JSON"
+          aria-label="Export as JSON"
           onClick={() => void window.photon?.memory.export('json')}
         >
-          Export JSON
+          <Icon name="download" />
+          <span className="tb-tag">JSON</span>
         </button>
       </PanelHead>
       <div className="ws-settings skills memory">

@@ -1,0 +1,85 @@
+/* The window is transparent: only the logo shape shows, and the video plays inside it. */
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  cursor: none;
+}
+#stage {
+  --size: min(80vh, 80vw);
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  /* the centre of the logo's flower, so it turns on its own middle */
+  transform-origin: 49% 49%;
+  opacity: 0;
+  will-change: transform, opacity;
+  /* a soft violet glow that follows the logo's shape */
+  filter: drop-shadow(0 0 48px rgba(124, 92, 255, 0.55));
+}
+#logo {
+  position: absolute;
+  inset: 0;
+  /* if the video cannot play, the logo is still a violet shape */
+  background: linear-gradient(135deg, #7c5cff, #a898ff);
+  -webkit-mask: url('logo-mask.png') center / contain no-repeat;
+  mask: url('logo-mask.png') center / contain no-repeat;
+}
+#clip {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* a little more colour and depth for a small video shown large */
+  filter: saturate(1.2) contrast(1.06);
+}
+
+/* a dark vignette behind the logo, so it stands out from any desktop */
+#dim {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(23, 24, 26, 0.35) 0%,
+    rgba(23, 24, 26, 0.78) 100%
+  );
+}
+
+#ui {
+  position: fixed;
+  left: 50%;
+  bottom: 5vh;
+  width: min(300px, 40vw);
+  transform: translateX(-50%);
+  text-align: center;
+  opacity: 0;
+  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+}
+#name {
+  margin: 0 0 12px;
+  padding-left: 0.4em; /* balances the letter spacing, so the word is centred */
+  color: #dfe1e5;
+  font-size: clamp(14px, 1.7vh, 20px);
+  font-weight: 500;
+  letter-spacing: 0.4em;
+}
+#bar {
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(223, 225, 229, 0.16);
+}
+#bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #7c5cff, #a898ff);
+  transform: scaleX(0);
+  transform-origin: left;
+}

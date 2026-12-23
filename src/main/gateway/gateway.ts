@@ -28,6 +28,26 @@ export type GatewayEvent =
   | { type: 'key_state'; provider: ProviderId }
   | { type: 'budget_warning'; provider: ProviderId; message: string }
 
+/** WO-014: what the gateway reports and asks. Implemented by Telemetry; optional so tests and tools can skip it. */
+export interface GatewayTelemetry {
+  usage(u: {
+    keyId: string
+    provider: ProviderId
+    model: string
+    inputTokens: number
+    outputTokens: number
+    latencyMs: number
+    ok: boolean
+    errorKind?: string
+    sessionId?: string
+  }): void
+  keyEvent(e: { keyId: string; kind: string; message: string }): void
+  /** Before a request: the day and chat budgets. */
+  guardRequest(sessionId?: string): { level: 'ok' | 'warn' | 'block'; message?: string }
+  /** Before a key is used: its daily budget. */
+  guardKey(keyId: string, label: string): { level: 'ok' | 'warn' | 'block'; message?: string }
+}
+
 export interface GatewayDeps {
   /** Decrypted keys of a provider, in saved order (ProviderService.keysFor). */
   keysFor(
@@ -44,6 +64,7 @@ export interface GatewayDeps {
   maxWaits?: number
   /** Current key-choice strategy (saved setting). */
   strategy?: () => Promise<Strategy>
+  telemetry?: GatewayTelemetry
 }
 
 const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -110,6 +131,11 @@ export class Gateway {
   revive(keyId: string): boolean {
     for (const [provider, pool] of this.pools) {
       if (pool.revive(keyId)) {
+        this.d.telemetry?.keyEvent({
+          keyId,
+          kind: 'revived',
+          message: 'Put back in use by the user'
+        })
         this.emit({ type: 'key_state', provider })
         return true
       }
@@ -122,6 +148,12 @@ export class Gateway {
     req: Omit<ChatRequest, 'model'>
   ): AsyncGenerator<StreamChunk, void, void> {
     if (!chain.length) throw new ProviderError('client', 'No model is chosen for this request.')
+    const tel = this.d.telemetry
+    const gate = tel?.guardRequest(req.sessionId)
+    if (gate?.level === 'block')
+      throw new ProviderError('client', gate.message ?? 'Budget reached.')
+    if (gate?.level === 'warn' && gate.message)
+      this.emit({ type: 'budget_warning', provider: chain[0]!.provider, message: gate.message })
     const problems: string[] = []
     let lastKind: ErrorKind = 'server'
 
@@ -159,6 +191,15 @@ export class Gateway {
           }
           break
         }
+        const kg = tel?.guardKey(key.id, key.label)
+        if (kg?.level === 'block') {
+          // this key's own daily budget is used up: skip it for this request, it is not dead
+          tried.add(key.id)
+          failure = failure ?? new ProviderError('credit', kg.message ?? 'Key budget reached.')
+          continue
+        }
+        if (kg?.level === 'warn' && kg.message)
+          this.emit({ type: 'budget_warning', provider: step.provider, message: kg.message })
         if (prev) {
           this.emit({
             type: 'key_switched',
@@ -171,17 +212,42 @@ export class Gateway {
 
         let delivered = false
         let tokens = 0
+        let tokensIn = 0
+        let tokensOut = 0
+        const started = (this.d.now ?? Date.now)()
+        const tally = (ok: boolean, errorKind?: string): void => {
+          if (req.signal?.aborted) return // the user pressed Stop: not a provider result
+          tel?.usage({
+            keyId: key.id,
+            provider: step.provider,
+            model: step.model,
+            inputTokens: tokensIn,
+            outputTokens: tokensOut,
+            latencyMs: (this.d.now ?? Date.now)() - started,
+            ok,
+            errorKind,
+            sessionId: req.sessionId
+          })
+        }
         try {
           for await (const c of adapter.stream({ ...req, model: step.model }, key.secret)) {
-            if (c.type === 'usage') tokens += c.inputTokens + c.outputTokens
+            if (c.type === 'usage') {
+              tokens += c.inputTokens + c.outputTokens
+              tokensIn += c.inputTokens
+              tokensOut += c.outputTokens
+            }
             delivered = true
             yield c
           }
+          tally(true)
           const warn = pool.report(key.id, 'ok', { tokens })
           if (warn) this.emit({ type: 'budget_warning', provider: step.provider, message: warn })
           return
         } catch (e) {
           if (!(e instanceof ProviderError)) throw e
+          tally(false, e.kind)
+          if (e.kind !== 'client' && !req.signal?.aborted)
+            tel?.keyEvent({ keyId: key.id, kind: e.kind, message: e.message })
           if (e.kind === 'client' && !delivered) throw e // a bad request fails on every key
           pool.report(key.id, e.kind, { retryAfterMs: e.retryAfterMs, message: e.message })
           this.emit({ type: 'key_state', provider: step.provider })

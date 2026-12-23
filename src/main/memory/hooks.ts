@@ -1,7 +1,16 @@
 import type { ChainStep } from '@shared/providers'
 import type { RuntimeDeps } from '../agent/runtime'
-import { EXTRACT_PROMPT, parseLearning } from './extractor'
+import { EXTRACT_PROMPT, EXTRACT_RETRY_NOTE, parseLearning, type Learned } from './extractor'
 import type { MemoryService } from './memory-service'
+
+/** A reply that ends where a JSON answer ends (a code fence after it is fine). */
+const looksComplete = (r: string): boolean =>
+  /[}\]]\s*$/.test(
+    r
+      .trim()
+      .replace(/```\s*$/, '')
+      .trim()
+  )
 
 /** Connects memory to the agent loop. A memory failure never breaks a turn. */
 export function createMemoryHooks(
@@ -14,24 +23,51 @@ export function createMemoryHooks(
   const extract = async (sessionId: string, user: string, answer: string): Promise<string> => {
     const chain: ChainStep[] = await resolveChain()
     const previous = memory.summaryOf(sessionId)
-    // Some models send an empty reply, or spend a small token limit on hidden thinking. So the limit is
-    // generous, the instructions and the exchange are in one message, and an empty reply is retried once.
-    let reply = ''
-    for (let attempt = 0; attempt < 2 && !reply.trim(); attempt++)
-      for await (const c of stream(chain, {
-        messages: [
-          {
-            role: 'user',
-            content: `${EXTRACT_PROMPT}\n\nPREVIOUS SUMMARY: ${previous || '(none, this is the first exchange)'}\n\nUSER: ${user.slice(0, 4000)}\n\nASSISTANT: ${answer.slice(0, 4000)}`
-          }
-        ],
-        maxTokens: 2000
-      }))
-        if (c.type === 'text') reply += c.text
-    const learned = parseLearning(reply)
+    // Some models send an empty reply, or spend a small token limit on hidden thinking, or get cut off in the
+    // middle of the JSON. So the limit is generous, an empty reply is retried, and one that cannot be read is
+    // asked for again in a shorter form. Whatever is complete is kept; nothing is a hard failure.
+    let outputTokens = 0
+    const ask = async (extra: string, maxTokens: number): Promise<string> => {
+      let reply = ''
+      for (let attempt = 0; attempt < 2 && !reply.trim(); attempt++)
+        for await (const c of stream(chain, {
+          messages: [
+            {
+              role: 'user',
+              content: `${EXTRACT_PROMPT}${extra}\n\nPREVIOUS SUMMARY: ${previous || '(none, this is the first exchange)'}\n\nUSER: ${user.slice(0, 4000)}\n\nASSISTANT: ${answer.slice(0, 4000)}`
+            }
+          ],
+          maxTokens
+        }))
+          if (c.type === 'text') reply += c.text
+          else if (c.type === 'usage') outputTokens += c.outputTokens
+      return reply
+    }
+    let reply = await ask('', 3000)
+    let learned: Learned | null = parseLearning(reply)
+    // a cut-off reply may still give a (shorter) summary: try once more for a complete one
+    const cutOff = !!learned && !!learned.summary && !looksComplete(reply)
+    if (!learned || cutOff) {
+      const second = await ask(`\n\n${EXTRACT_RETRY_NOTE}`, 3000)
+      const again = parseLearning(second)
+      if (again && (!learned || !cutOff || looksComplete(second))) {
+        learned = again
+        reply = second
+      }
+    }
     if (!learned) {
       console.log('memory: could not read the extraction reply:', reply.slice(0, 500))
-      return 'Memory: could not read the model’s answer, so nothing was saved.'
+      // tokens used with no text means the model spent its limit on hidden thinking
+      if (!reply.trim())
+        console.log(`memory: empty reply; the model reported ${outputTokens} output tokens`)
+      // keep at least a note of what this chat is about, so a later chat can continue it
+      const fallback = (previous || `Asked: ${user.replace(/\s+/g, ' ').slice(0, 200)}`).slice(
+        0,
+        400
+      )
+      memory.setSummary(sessionId, fallback)
+      const seen = reply.trim().replace(/\s+/g, ' ').slice(0, 70)
+      return `Memory: the model’s notes could not be read (${seen ? `it answered: “${seen}”` : 'it sent an empty reply'}), so only a short summary was kept.`
     }
     if (learned.summary) memory.setSummary(sessionId, learned.summary)
     const saved: string[] = []
