@@ -1,0 +1,180 @@
+[
+  {
+    "name": "web_open",
+    "description": "Open a URL or a workspace file in the web view",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ]
+    }
+  },
+  {
+    "name": "web_read",
+    "description": "Visible text plus numbered links and controls",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "web_screenshot",
+    "description": "Screenshot of the view",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "web_click",
+    "description": "Click a control by its number",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref"
+      ]
+    }
+  },
+  {
+    "name": "web_type",
+    "description": "Type into a control",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "web_scroll",
+    "description": "Scroll",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction"
+      ]
+    }
+  },
+  {
+    "name": "web_back",
+    "description": "Go back",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "web_close",
+    "description": "Close the web view and show the terminal",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "web_console",
+    "description": "Read console lines",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "level"
+      ]
+    }
+  },
+  {
+    "name": "web_eval",
+    "description": "Run JavaScript in the page",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expression"
+      ]
+    }
+  },
+  {
+    "name": "web_dom",
+    "description": "Outer HTML and computed styles of a selector",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "selector"
+      ]
+    }
+  },
+  {
+    "name": "web_network",
+    "description": "Requests with status and timing",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "web_storage",
+    "description": "Read page cookies and storage",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "ask_user_to_act",
+    "description": "Pause and ask the user to do a step in the web view",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "instruction": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instruction"
+      ]
+    }
+  }
+]

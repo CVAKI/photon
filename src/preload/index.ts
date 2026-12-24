@@ -1,12 +1,23 @@
+import { version } from '../../package.json'
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '../shared/ipc-channels'
 import type { PhotonApi } from '../shared/bridge'
 import type { AdoptedTerminal } from '../shared/agent-tools'
 import type { GatewayNotice } from '../shared/providers'
 import type { AgentEvent } from '../shared/agent-events'
+import type { UpdateState } from '../shared/update'
 
 const api: PhotonApi = {
-  version: '0.1.0',
+  version,
+  update: {
+    get: () => ipcRenderer.invoke(IPC.updateGet),
+    act: (action) => ipcRenderer.send(IPC.updateAct, action),
+    onState: (cb) => {
+      const h = (_e: unknown, state: UpdateState | null): void => cb(state)
+      ipcRenderer.on(IPC.updateState, h)
+      return () => ipcRenderer.removeListener(IPC.updateState, h)
+    }
+  },
   win: {
     minimize: () => void ipcRenderer.invoke(IPC.winMinimize),
     toggleMaximize: () => ipcRenderer.invoke(IPC.winToggleMaximize),
@@ -23,6 +34,7 @@ const api: PhotonApi = {
     write: (id, data) => ipcRenderer.send(IPC.termWrite, { id, data }),
     resize: (id, cols, rows) => ipcRenderer.send(IPC.termResize, { id, cols, rows }),
     kill: (id) => ipcRenderer.invoke(IPC.termKill, { id }),
+    clear: (id) => ipcRenderer.send(IPC.termClear, { id }),
     onData: (cb) => {
       const h = (_e: unknown, id: string, data: string): void => cb(id, data)
       ipcRenderer.on(IPC.termData, h)
@@ -41,9 +53,10 @@ const api: PhotonApi = {
   },
   agent: {
     tool: (call) => ipcRenderer.invoke(IPC.agentTool, call),
-    run: (text) => ipcRenderer.invoke(IPC.agentRun, { text }),
+    run: (text, mode) => ipcRenderer.invoke(IPC.agentRun, { text, ...(mode ? { mode } : {}) }),
     stop: () => void ipcRenderer.invoke(IPC.agentStop),
     reset: () => void ipcRenderer.invoke(IPC.agentReset),
+    restore: () => ipcRenderer.invoke(IPC.agentRestore),
     onEvent: (cb) => {
       const h = (_e: unknown, ev: AgentEvent): void => cb(ev)
       ipcRenderer.on(IPC.agentEvent, h)
@@ -64,12 +77,31 @@ const api: PhotonApi = {
     save: (id, content) => ipcRenderer.invoke(IPC.skillSave, { id, content }),
     remove: (id) => ipcRenderer.invoke(IPC.skillDelete, id)
   },
+  checkpoints: {
+    list: () => ipcRenderer.invoke(IPC.checkpointList),
+    plan: (id) => ipcRenderer.invoke(IPC.checkpointPlan, id),
+    restore: (id) => ipcRenderer.invoke(IPC.checkpointRestore, id)
+  },
+  clipboard: {
+    read: () => ipcRenderer.invoke(IPC.clipboardRead),
+    write: (text) => ipcRenderer.invoke(IPC.clipboardWrite, text)
+  },
   safety: {
+    setSteps: (n) => ipcRenderer.invoke(IPC.safetySetSteps, n),
     state: () => ipcRenderer.invoke(IPC.safetyState),
     setMode: (mode) => ipcRenderer.invoke(IPC.safetySetMode, mode),
-    decide: (id, decision) => ipcRenderer.invoke(IPC.agentApproval, { id, decision }),
+    decide: (id, decision, accepted) =>
+      ipcRenderer.invoke(IPC.agentApproval, { id, decision, accepted }),
+    setReview: (on) => ipcRenderer.invoke(IPC.safetySetReview, on),
     audit: (query) => ipcRenderer.invoke(IPC.safetyAudit, query ?? {}),
     clearAudit: () => ipcRenderer.invoke(IPC.safetyAuditClear)
+  },
+  linux: {
+    ready: () => ipcRenderer.invoke(IPC.linuxReady),
+    setup: () => ipcRenderer.invoke(IPC.linuxSetup),
+    log: () => ipcRenderer.invoke(IPC.linuxLog),
+    screen: () => ipcRenderer.invoke(IPC.linuxScreen),
+    clear: () => ipcRenderer.invoke(IPC.linuxClear)
   },
   tools: {
     state: () => ipcRenderer.invoke(IPC.toolsState),

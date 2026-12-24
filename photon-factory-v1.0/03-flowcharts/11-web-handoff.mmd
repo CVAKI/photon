@@ -1,0 +1,14 @@
+flowchart TD
+  A[Agent: web_open url] --> P{URL policy}
+  P -- blocked --> X[Refused with reason]
+  P -- new domain --> Q[Approval card] --> V
+  P -- allowed --> V[Left pane switches to web view]
+  V --> W[Agent reads, clicks, types; inspector logs]
+  W --> B{Needs a person? bot check, login, payment}
+  B -- no --> W
+  B -- yes --> H[ask_user_to_act: banner, agent paused, reads suppressed]
+  H --> U{User}
+  U -- Done --> R[Agent re-reads page and continues]
+  U -- Cannot --> C[Agent picks another way or stops]
+  U -- Timeout/Stop --> E[Turn ends]
+  R --> W

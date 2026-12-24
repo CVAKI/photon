@@ -1,3 +1,4 @@
+import type { ProviderId } from '@shared/providers'
 import { app, ipcMain, safeStorage, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc-channels'
@@ -22,14 +23,20 @@ import { ProviderService } from '../gateway/provider-service'
 
 /** Electron safeStorage = Windows DPAPI: keys can only be decrypted by this Windows user. */
 const electronSecrets: Secrets = {
-  available: () => safeStorage.isEncryptionAvailable(),
-  encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
-  decrypt: (enc) => safeStorage.decryptString(Buffer.from(enc, 'base64'))
+  available: () => safeStorage.isAsyncEncryptionAvailable(),
+  encrypt: async (plain) => (await safeStorage.encryptStringAsync(plain)).toString('base64'),
+  decrypt: async (enc) => (await safeStorage.decryptStringAsync(Buffer.from(enc, 'base64'))).result
 }
 
 export interface ProviderBundle {
   service: ProviderService
   gateway: Gateway
+}
+
+// E2E tests point Ollama at a fake local server. Ignored by the installed (packaged) app.
+const adapterFor = (id: ProviderId): ReturnType<typeof createAdapter> => {
+  const url = app.isPackaged ? undefined : process.env['PHOTON_E2E_OLLAMA_URL']
+  return createAdapter(id, id === 'ollama' && url ? { baseUrl: url } : {})
 }
 
 /** The key store, the provider service and the gateway (key rotation + fallback) that sits on top. */
@@ -44,14 +51,14 @@ export function createProviderService(
   const holder: { service?: ProviderService } = {}
   const gateway = new Gateway({
     keysFor: (p) => holder.service!.keysFor(p),
-    adapterFor: (id) => createAdapter(id),
+    adapterFor,
     strategy: () => holder.service!.getStrategy(),
     onEvent,
     telemetry
   })
   const service = new ProviderService({
     store,
-    adapterFor: (id) => createAdapter(id),
+    adapterFor,
     stream: (chain, req) => gateway.stream(chain, req)
   })
   holder.service = service

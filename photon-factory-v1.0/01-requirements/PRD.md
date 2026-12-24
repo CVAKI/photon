@@ -102,3 +102,31 @@
 - FR-UP-10: Context meter, budgets, loop detector; heavy work off the UI thread.
 - FR-UP-11: Optional WSL2/Docker sandbox and secret scanner.
 - FR-UP-12: Evaluation suite with run-to-run comparison.
+
+
+## Reach requirements (v1.1, WO-028..WO-031)
+Added after WO-015. The agent gets a Linux shell and a visible, inspectable web view, and can hand a step to the user.
+
+### Linux shell
+- FR-RE-1: The agent can run Linux commands in a WSL distro (`run_command` with `shell: wsl`). Output, exit code, timeout and Stop work as for PowerShell.
+- FR-RE-2: Linux commands pass the same safety tiers; POSIX rules are added; `sudo` always asks; WSL and distros are never installed without an approval card.
+- FR-RE-3: Workspace paths map to /mnt/<drive>/..., and commands start in the workspace.
+
+### Web view
+- FR-RE-4: The left pane switches between Terminal and Web view. Only an agent tool opens the web view; the user can return to the terminal at any time.
+- FR-RE-5: The agent can open URLs, read, click, type, scroll, wait and take screenshots in the web view.
+- FR-RE-6: The agent can show pages it created: a read-only loopback preview server for one workspace folder.
+- FR-RE-7: The web view uses an isolated profile: no user cookies, no Node, no Photon APIs.
+- FR-RE-8: URL policy: https and the loopback preview only; private network ranges and local schemes blocked; new domains ask once.
+- FR-RE-12: The user always sees what is happening: URL bar, an "Agent is controlling this page" banner and a Stop button.
+- FR-RE-13: Page content is untrusted data. Instructions found in a page never act by themselves.
+
+### Inspector
+- FR-RE-9: The agent has inspector access to the web view: console (read), JavaScript evaluation in the page, DOM and styles, network, page storage, basic performance.
+- FR-RE-10: The user gets the same panels (Console with an input line, Elements, Network, Storage) and sees what the agent ran.
+
+### Human handoff
+- FR-RE-11: `ask_user_to_act` pauses the agent and shows the instruction. The agent never solves CAPTCHAs or bot checks and never enters passwords, codes or payment data. What the user types or sees during a handoff is not sent to the model or logs.
+
+### Audit
+- FR-RE-14: Every web and Linux tool call is in the audit log (action, URL or command), without typed secrets.

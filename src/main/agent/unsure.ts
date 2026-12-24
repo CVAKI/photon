@@ -1,3 +1,4 @@
+import { WEB_NUDGE } from '../../shared/internal-messages'
 /**
  * Does a plain answer admit that the model does not know, is not sure, or cannot check something
  * current? Then the app sends it to the web once. Deliberately narrow: a wrong match only costs
@@ -18,5 +19,4 @@ export function soundsUnsure(answer: string): boolean {
   return UNSURE.some((re) => re.test(answer))
 }
 
-export const WEB_NUDGE =
-  "You said you do not know or are not sure. Do not guess. If this is about a public fact, something recent, or a tool, library or product, call web_search now with a short query, read the best page with fetch_url if the snippets are not enough, then answer from what you read and list the URLs you used. If the question is about the user's own files, project or preferences, do not search the web: say what you checked and what is missing. If web_search fails, say so plainly."
+export { WEB_NUDGE }

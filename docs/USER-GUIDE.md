@@ -12,7 +12,7 @@ Run `Photon-Setup-<version>.exe`. The installer is not code signed, so Windows S
 Shows requests, tokens, errors and estimated cost. Set daily, chat or key budgets there.
 
 ## Known limitations
-- No auto-update: install the newer setup file over the old one.
+- Updates: the installed app checks GitHub Releases when it starts and asks before it downloads or installs a new version.
 - Unsigned installer.
 - Costs are estimates and only priced models count.
 - An exhausted free-tier key is retried on later requests.

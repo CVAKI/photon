@@ -11,9 +11,12 @@ import { Tools } from './panels/Tools'
 import { Memory } from './panels/Memory'
 import { Dashboard } from './panels/Dashboard'
 import { focusPane } from './focus'
+import { onRightClick } from './rightClick'
 import { useUi } from './store/ui'
 import { useProviders } from './store/providers'
 import { useChat } from './store/chat'
+import { Onboarding } from './components/Onboarding'
+import { UpdateCard } from './components/UpdateCard'
 
 export function App(): React.JSX.Element {
   const { nav, theme, layout, setLayout, setNav } = useUi()
@@ -34,6 +37,12 @@ export function App(): React.JSX.Element {
   useLayoutEffect(() => {
     document.documentElement.dataset['theme'] = theme
   }, [theme])
+
+  useEffect(() => {
+    const onMenu = (e: MouseEvent): void => void onRightClick(e)
+    window.addEventListener('contextmenu', onMenu)
+    return () => window.removeEventListener('contextmenu', onMenu)
+  }, [])
 
   const toggleTerminal = (): void => {
     const p = termPanel.current
@@ -102,6 +111,8 @@ export function App(): React.JSX.Element {
           </Panel>
         </Group>
       </div>
+      <Onboarding />
+      <UpdateCard />
       {toast && (
         <button type="button" className="toast" onClick={dismissToast} title="Dismiss">
           {toast}

@@ -103,6 +103,16 @@ export class FileTools {
     )
   }
 
+  /** The text a file holds now ('' when it does not exist yet), for the review diff. */
+  async current(path: string): Promise<string> {
+    try {
+      return await readText(this.writable(path))
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''
+      throw e
+    }
+  }
+
   async writeFile(path: string, content: string): Promise<ToolOutcome> {
     const full = this.writable(path)
     await mkdir(dirname(full), { recursive: true })
@@ -116,7 +126,9 @@ export class FileTools {
     // the model writes \n; match the file's own line endings
     const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const fit = (s: string): string => s.replace(/\r?\n/g, eol)
-    const parts = text.split(fit(oldText))
+    // a file may mix both line endings, so any line ending in oldText matches either one
+    const lines = oldText.split(/\r?\n/).map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    const parts = oldText ? text.split(new RegExp(lines.join('\\r?\\n'))) : [text]
     const count = parts.length - 1
     if (count === 0)
       throw new Error(

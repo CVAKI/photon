@@ -32,6 +32,11 @@ export function registerTerminalIpc(
     const p = TermResizeSchema.safeParse(raw)
     if (p.success) service.resize(p.data.id, p.data.cols, p.data.rows)
   })
+  ipcMain.on(IPC.termClear, (e, raw) => {
+    if (!trusted(e.sender)) return
+    const p = TermIdSchema.safeParse(raw)
+    if (p.success) service.clear(p.data.id)
+  })
   ipcMain.handle(IPC.termKill, (e, raw) => {
     if (!trusted(e.sender)) return
     const p = TermIdSchema.safeParse(raw)

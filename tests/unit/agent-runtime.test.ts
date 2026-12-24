@@ -54,7 +54,7 @@ function setup(
   return { rt, events, requests, persisted, host }
 }
 
-const types = (ev: AgentEvent[]) => ev.map((e) => e.type)
+const types = (ev: AgentEvent[]) => ev.filter((e) => e.type !== 'status').map((e) => e.type)
 
 describe('AgentRuntime loop', () => {
   it('model -> tool -> result -> answer, with live events and history', async () => {
@@ -529,4 +529,99 @@ describe('empty memory line', () => {
     await rt.run('hi')
     expect(events.some((e) => e.type === 'notice')).toBe(false)
   })
+})
+
+describe('loop mode', () => {
+  const big = { path: 'a.js', content: 'a\nb\nc\nd\ne\nf' }
+  function loopSetup(steps: Step[]) {
+    const t = setup(steps, { execute: async () => ({ ok: true, text: 'done' }) })
+    ;(t.rt as unknown as { d: { verify: boolean } }).d.verify = true
+    return t
+  }
+  const notices = (ev: AgentEvent[]) =>
+    ev.flatMap((e) => (e.type === 'notice' ? [e.text] : [])).join('\n')
+
+  it('goes again when the review fails, then stops once it passes', async () => {
+    const t = loopSetup([
+      call('1', 'write_file', big),
+      text('Written.'),
+      text('FAIL\nThe function is missing.'),
+      call('2', 'write_file', big),
+      text('Fixed.'),
+      text('PASS')
+    ])
+    await t.rt.run('add a function', 'loop')
+    expect(notices(t.events)).toContain('Review passed')
+    expect(notices(t.events)).not.toContain('without success')
+    // the reviewer gets no tools and none of the chat
+    expect(t.requests[2]!.tools).toEqual([])
+    expect(t.requests[2]!.messages).toHaveLength(2)
+  })
+
+  it('stops early when the review finds the same problem twice', async () => {
+    const t = loopSetup([
+      call('1', 'write_file', big),
+      text('Written.'),
+      text('FAIL\nThe function is missing.'),
+      call('2', 'write_file', big),
+      text('Fixed.'),
+      text('FAIL\nThe function is missing.')
+    ])
+    await t.rt.run('add a function', 'loop')
+    expect(t.requests).toHaveLength(6)
+    expect(notices(t.events)).toContain('without success')
+  })
+
+  it('skips the review for a one-line change', async () => {
+    const t = loopSetup([
+      call('1', 'edit_file', { path: 'a.js', oldText: 'a - b', newText: 'a + b' }),
+      text('Fixed.')
+    ])
+    await t.rt.run('fix add', 'loop')
+    expect(t.requests).toHaveLength(2)
+    expect(notices(t.events)).not.toContain('Review')
+  })
+})
+
+describe('WO-018 self plan', () => {
+  it('shows the plan and ends the turn without running anything else', async () => {
+    const execute = vi.fn(async (): Promise<ToolOutcome> => ({ ok: true, text: 'done' }))
+    const t = setup(
+      [
+        [
+          ...call('1', 'propose_plan', { steps: ['Add total', 'Add a test'] }),
+          ...call('2', 'write_file', { path: 'a.js', content: 'x' })
+        ]
+      ],
+      { execute }
+    )
+    await t.rt.run('rework the cart', 'loop')
+    expect(execute).not.toHaveBeenCalled()
+    expect(t.requests).toHaveLength(1)
+    expect(t.events).toContainEqual({ type: 'plan', steps: ['Add total', 'Add a test'] })
+  })
+  it('does not offer planning for an approved plan', async () => {
+    const t = setup([text('ok')])
+    await t.rt.run('Carry out this approved plan, in order:\n1. x', 'loop')
+    expect(t.requests[0]!.tools!.map((d) => d.name)).not.toContain('propose_plan')
+  })
+})
+
+it('after Deny, the same file cannot be changed another way in that message', async () => {
+  const execute = vi.fn(async (): Promise<ToolOutcome> => ({ ok: false, denied: true, text: 'no' }))
+  const t = setup(
+    [
+      call('c1', 'edit_file', { path: 'cart.js' }),
+      call('c2', 'write_file', { path: './Cart.js' }),
+      text('What do you want instead?'),
+      call('c3', 'write_file', { path: 'cart.js' }),
+      text('ok')
+    ],
+    { execute }
+  )
+  await t.rt.run('add hello')
+  expect(execute).toHaveBeenCalledTimes(1)
+  // a new message from the user starts clean
+  await t.rt.run('do it')
+  expect(execute).toHaveBeenCalledTimes(2)
 })

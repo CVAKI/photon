@@ -1,3 +1,4 @@
+import type { ChatRequest } from './types'
 import type { ModelInfo } from '@shared/providers'
 import { fetchJson } from './http'
 import { OpenAICompatibleAdapter } from './openai-compatible'
@@ -21,6 +22,10 @@ export class OpenRouterAdapter extends OpenAICompatibleAdapter {
 
   protected headers(apiKey: string): Record<string, string> {
     return { ...super.headers(apiKey), 'X-Title': 'Photon' }
+  }
+
+  protected reasoningBody(req: ChatRequest): Record<string, unknown> {
+    return req.lowReasoning ? { reasoning: { effort: 'low' } } : {}
   }
 
   protected parseModels(json: unknown): ModelInfo[] {

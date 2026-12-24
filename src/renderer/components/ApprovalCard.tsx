@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useChat, type ChatItem } from '../store/chat'
 import { Icon } from './icons'
 
@@ -32,6 +33,9 @@ const CATEGORY: Record<string, string> = {
 export function ApprovalCard({ item }: { item: Approval }): React.JSX.Element {
   const decide = useChat((s) => s.decide)
   const open = !item.decision
+  const hunks = item.hunks
+  const [off, setOff] = useState<number[]>([])
+  const picked = hunks?.map((_, n) => n).filter((n) => !off.includes(n))
   return (
     <div
       className={'approval-card' + (open ? ' open' : ' done ' + item.decision)}
@@ -44,11 +48,43 @@ export function ApprovalCard({ item }: { item: Approval }): React.JSX.Element {
         <span className="approval-tag">{CATEGORY[item.category] ?? item.category}</span>
       </div>
       <pre className="approval-action">{item.action}</pre>
+      {hunks?.map((h, n) => (
+        <div key={n} className="hunk">
+          <label>
+            <input
+              type="checkbox"
+              checked={!off.includes(n)}
+              disabled={!open}
+              onChange={() => setOff(off.includes(n) ? off.filter((x) => x !== n) : [...off, n])}
+            />
+            Change {n + 1} of {hunks.length}
+            {h.above.trim() && <code> after: {h.above.trim()}</code>}
+          </label>
+          <div className="hunk-sides">
+            <pre className="del">{h.old.join('\n') || '(nothing)'}</pre>
+            <pre className="add">{h.new.join('\n') || '(removed)'}</pre>
+          </div>
+        </div>
+      ))}
+      {item.diff && !hunks && (
+        <pre className="review-diff">
+          {item.diff.split('\n').map((l, n) => (
+            <div key={n} className={l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}>
+              {l || ' '}
+            </div>
+          ))}
+        </pre>
+      )}
       <p className="approval-reason">{item.reason}</p>
       {open && (
         <div className="approval-buttons">
-          <button type="button" className="btn primary" onClick={() => decide(item.id, 'approve')}>
-            Approve once
+          <button
+            type="button"
+            className="btn primary"
+            disabled={picked?.length === 0}
+            onClick={() => decide(item.id, 'approve', picked)}
+          >
+            {picked ? `Apply ${picked.length} of ${hunks!.length}` : 'Approve once'}
           </button>
           {item.canAlways && (
             <button type="button" className="btn" onClick={() => decide(item.id, 'always')}>

@@ -11,6 +11,7 @@ import {
   type UsageSummary
 } from '@shared/telemetry'
 import { PanelHead } from '../components/PanelHead'
+import { CopyButton } from '../components/CopyButton'
 
 const fmtTok = (n: number): string =>
   n >= 1_000_000
@@ -323,6 +324,29 @@ export function Dashboard(): React.JSX.Element {
   }
 
   const t = sum?.totals
+
+  const usageText = (): string | undefined => {
+    if (!sum || !t) return undefined
+    const row = (label: string, r: UsageRow): string =>
+      `${label}\t${r.requests}\t${r.inputTokens}\t${r.outputTokens}\t${fmtUsd(r.costUsd)}\t${r.errors}\t${r.avgLatencyMs}`
+    const lines = [
+      `Photon usage — ${RANGE_LABELS[range]} (as of ${new Date().toLocaleString()})`,
+      `Requests: ${t.requests} (${t.errors} failed, ${pct(t.errors, t.requests)})`,
+      `Tokens: ${t.inputTokens} in / ${t.outputTokens} out`,
+      `Est. cost: ${fmtUsd(t.costUsd)}`,
+      `Avg time: ${t.avgLatencyMs ? fmtMs(t.avgLatencyMs) : '–'} (slowest 5%: ${t.p95LatencyMs ? fmtMs(t.p95LatencyMs) : '–'})`,
+      '',
+      'By provider\tRequests\tTokens in\tTokens out\tCost\tErrors\tAvg ms',
+      ...sum.byProvider.map((r) => row(providerName(r.id), r)),
+      '',
+      'By model\tRequests\tTokens in\tTokens out\tCost\tErrors\tAvg ms',
+      ...sum.byModel.map((r) => row(r.id, r)),
+      '',
+      'By key\tRequests\tTokens in\tTokens out\tCost\tErrors\tAvg ms',
+      ...sum.byKey.map((r) => row(keyName(r.id, r.provider), r))
+    ]
+    return lines.join('\n')
+  }
   const note = (where: string): React.JSX.Element | null =>
     msg?.where === where ? <p className={`prov-note ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</p> : null
   const budgetKeys = keys.filter((k) => k.provider !== 'ollama')
@@ -333,6 +357,12 @@ export function Dashboard(): React.JSX.Element {
         <span className="dash-live" title="Updates as requests are made">
           <i /> live
         </span>
+        <CopyButton
+          icon
+          label="Copy usage data"
+          title="Copy the totals and tables for this range as text"
+          getText={usageText}
+        />
         <div className="dash-range" role="group" aria-label="Time range">
           {RANGES.map((r) => (
             <button

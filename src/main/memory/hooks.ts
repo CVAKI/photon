@@ -1,7 +1,7 @@
 import type { ChainStep } from '@shared/providers'
 import type { RuntimeDeps } from '../agent/runtime'
 import { EXTRACT_PROMPT, EXTRACT_RETRY_NOTE, parseLearning, type Learned } from './extractor'
-import type { MemoryService } from './memory-service'
+import { redact, type MemoryService } from './memory-service'
 
 /** A reply that ends where a JSON answer ends (a code fence after it is fine). */
 const looksComplete = (r: string): boolean =>
@@ -37,7 +37,8 @@ export function createMemoryHooks(
               content: `${EXTRACT_PROMPT}${extra}\n\nPREVIOUS SUMMARY: ${previous || '(none, this is the first exchange)'}\n\nUSER: ${user.slice(0, 4000)}\n\nASSISTANT: ${answer.slice(0, 4000)}`
             }
           ],
-          maxTokens
+          maxTokens,
+          lowReasoning: true
         }))
           if (c.type === 'text') reply += c.text
           else if (c.type === 'usage') outputTokens += c.outputTokens
@@ -48,7 +49,7 @@ export function createMemoryHooks(
     // a cut-off reply may still give a (shorter) summary: try once more for a complete one
     const cutOff = !!learned && !!learned.summary && !looksComplete(reply)
     if (!learned || cutOff) {
-      const second = await ask(`\n\n${EXTRACT_RETRY_NOTE}`, 3000)
+      const second = await ask(`\n\n${EXTRACT_RETRY_NOTE}`, 8000)
       const again = parseLearning(second)
       if (again && (!learned || !cutOff || looksComplete(second))) {
         learned = again
@@ -56,7 +57,7 @@ export function createMemoryHooks(
       }
     }
     if (!learned) {
-      console.log('memory: could not read the extraction reply:', reply.slice(0, 500))
+      console.log('memory: could not read the extraction reply:', redact(reply).slice(0, 500))
       // tokens used with no text means the model spent its limit on hidden thinking
       if (!reply.trim())
         console.log(`memory: empty reply; the model reported ${outputTokens} output tokens`)
@@ -89,7 +90,7 @@ export function createMemoryHooks(
       }
     },
     recall: async (text, sessionId) => {
-      const hits = await memory.search(text)
+      const hits = await memory.search(text, 5, workspace())
       const last = memory.lastSession(sessionId, workspace())
       if (!hits.length && !last) return null
       const prompt: string[] = []
@@ -123,7 +124,10 @@ export function createMemoryHooks(
         return await extract(sessionId, user, answer)
       } catch (e) {
         console.error('memory: extraction', e)
-        return 'Memory: could not learn from this turn (the extra model request failed).'
+        const why = redact(e instanceof Error ? e.message : String(e))
+          .replace(/\s+/g, ' ')
+          .slice(0, 160)
+        return `Memory: could not learn from this turn (the extra model request failed: ${why}).`
       }
     }
   }

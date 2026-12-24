@@ -1,5 +1,8 @@
+import { applyHunks, hunksOf } from '../../shared/hunks'
+import { lineDiff, PLAN_TOOLS, type WorkMode } from '../../shared/work-mode'
 import { fixPowerShellChains } from './ps-chain'
 import { z } from 'zod'
+import type { LinuxShell } from '../linux/linux-shell'
 import { KeyNameSchema, type ToolOutcome } from '@shared/agent-tools'
 import type { ToolDef } from '../gateway/adapters'
 import type { AgentTerminal } from './agent-terminal'
@@ -197,6 +200,18 @@ const WEB_SPECS: ToolSpec[] = [
   }
 ]
 
+const LINUX_SPECS: ToolSpec[] = [
+  {
+    name: 'run_linux',
+    description:
+      'Run a bash command as root in Photon\'s own Ubuntu (WSL), for Linux tools such as nmap. It cannot see Windows files: never try to mount drives. 127.0.0.1 here is this Linux, not the user\'s PC, so say that. One suitable command is better than several similar ones. Install with "apt-get update && apt-get install -y <name>". No interactive programs. The user approves every command. Only scan machines the user owns or may test.',
+    schema: z.object({
+      command: z.string().min(1).max(4000),
+      timeoutSec: z.number().int().min(1).max(900).optional()
+    })
+  }
+]
+
 const HUNT_SPECS: ToolSpec[] = [
   {
     name: 'find_tool',
@@ -284,6 +299,8 @@ export interface ToolHost {
   names(): string[]
   /** Never throws. Bad arguments come back as a corrective message for the model. */
   execute(name: string, rawArgs: unknown): Promise<ToolOutcome>
+  /** WO-018: applies to every call until it is set again, sub-agents included. */
+  setWorkMode?(mode: WorkMode): void
   /** Stop whatever the current tool is doing (the Stop button). */
   interrupt(): void
   /** A New chat: forget what was allowed "for this session". */
@@ -291,12 +308,21 @@ export interface ToolHost {
 }
 
 /** What the registry needs from the safety service. */
-export type SafetyGate = Pick<SafetyService, 'gate' | 'finish' | 'stopPending' | 'resetSession'>
+export type SafetyGate = Pick<SafetyService, 'gate' | 'finish' | 'stopPending' | 'resetSession'> &
+  Partial<Pick<SafetyService, 'reviewEdits'>>
+
+/** Review mode asks before each of these. delete_file and installs already ask in their own dialog. */
+const REVIEWED = ['write_file', 'edit_file', 'run_command', 'run_linux', 'send_keys']
+
+const TEST_FILE = /(^|[\\/])(tests?[\\/]|tests?\.[cm]?[jt]sx?$)|\.(test|spec)\.[^\\/]+$/i
+/** Lines that call a test or an assertion. */
+const TEST_LINE = /^\s*(await\s+)?(check|expect|assert[\w.]*|it|test)\s*\(/gm
 
 export class ToolRegistry implements ToolHost {
   private specs: ToolSpec[]
   private byName: Map<string, ToolSpec>
   private generation = 0
+  private mode: WorkMode = 'normal'
 
   constructor(
     private terminal: Pick<AgentTerminal, 'call' | 'interrupt'>,
@@ -305,24 +331,37 @@ export class ToolRegistry implements ToolHost {
     private skills?: SkillTools,
     private web?: WebTools,
     private hunter?: HunterTools,
-    private safety?: SafetyGate
+    private safety?: SafetyGate,
+    private linux?: Pick<LinuxShell, 'run' | 'interrupt'>,
+    /** Saves the workspace before a tool that may change files. */
+    private checkpoint?: (label: string) => Promise<void>
   ) {
     this.specs = [
       ...SPECS,
       ...(files ? FILE_SPECS : []),
       ...(skills ? SKILL_SPECS : []),
       ...(web ? WEB_SPECS : []),
-      ...(hunter ? HUNT_SPECS : [])
+      ...(hunter ? HUNT_SPECS : []),
+      // without the gate there is no approval, so no Linux
+      ...(linux && safety ? LINUX_SPECS : [])
     ]
     this.byName = new Map(this.specs.map((s) => [s.name, s]))
   }
 
+  setWorkMode(mode: WorkMode): void {
+    this.mode = mode
+  }
+
+  private usable(): ToolSpec[] {
+    return this.mode === 'plan' ? this.specs.filter((s) => PLAN_TOOLS.includes(s.name)) : this.specs
+  }
+
   names(): string[] {
-    return this.specs.map((s) => s.name)
+    return this.usable().map((s) => s.name)
   }
 
   defs(): ToolDef[] {
-    return this.specs.map((s) => ({
+    return this.usable().map((s) => ({
       name: s.name,
       description: s.description,
       parameters: jsonSchemaOf(s.schema)
@@ -335,6 +374,11 @@ export class ToolRegistry implements ToolHost {
       return {
         ok: false,
         text: `ERROR: There is no tool named "${name}". Available tools: ${this.names().join(', ')}.`
+      }
+    if (this.mode === 'plan' && !PLAN_TOOLS.includes(name))
+      return {
+        ok: false,
+        text: `ERROR: Not run. Plan mode only reads. Put this in the numbered plan instead of calling ${name}.`
       }
     const parsed = spec.schema.safeParse(rawArgs)
     if (!parsed.success) {
@@ -360,11 +404,82 @@ export class ToolRegistry implements ToolHost {
         chainNote = fixed.note
       }
     }
-    const gate = this.safety ? await this.safety.gate(name, args) : null
+    let review: string | undefined
+    let edit: { before: string; after: string; key: 'content' | 'newText' } | undefined
+    // removing checks from a test file always asks, whatever the settings say
+    let why: string | undefined
+    try {
+      if (await this.dropsTests(name, args))
+        why = 'This removes checks from a test file. Allow it only if you asked for that.'
+    } catch {
+      // unreadable file: the tool itself will report it
+    }
+    const reviewing = this.mode === 'review' || this.safety?.reviewEdits?.()
+    if (why || (reviewing && REVIEWED.includes(name))) {
+      // without the gate there is no card to approve, so nothing may change
+      if (!this.safety) return { ok: false, text: 'ERROR: Review mode cannot ask for approval.' }
+      try {
+        if (name === 'edit_file')
+          edit = { before: String(args['oldText']), after: String(args['newText']), key: 'newText' }
+        else if (name === 'write_file' && this.files)
+          edit = {
+            before: await this.files.current(String(args['path'])),
+            after: String(args['content']),
+            key: 'content'
+          }
+        review = edit ? lineDiff(edit.before, edit.after) : ''
+      } catch (e) {
+        return {
+          ok: false,
+          text: `ERROR: ${name} failed: ${e instanceof Error ? e.message : String(e)}`
+        }
+      }
+    }
+    const gate = this.safety
+      ? await this.safety.gate(name, args, review, edit && hunksOf(edit.before, edit.after), why)
+      : null
     if (gate && !gate.allow) return gate.outcome
+    // the user may have accepted only some of the changes
+    let rejected = ''
+    if (edit && gate?.allow && gate.accepted) {
+      const all = hunksOf(edit.before, edit.after)
+      const no = all.filter((_, n) => !gate.accepted!.includes(n))
+      if (no.length) {
+        if (no.length === all.length) {
+          const text =
+            'The user rejected every change. Nothing was written. Do not retry it; ask or replan.'
+          this.safety?.finish(gate, { ok: false, text })
+          return { ok: false, text }
+        }
+        args[edit.key] = applyHunks(edit.before, edit.after, gate.accepted)
+        rejected = `\nThe user rejected ${no.length} of ${all.length} changes, which were NOT made. Do not add them again; adapt the rest to work without them. Rejected:\n${no
+          .map((h) => [...h.old.map((l) => '- ' + l), ...h.new.map((l) => '+ ' + l)].join('\n'))
+          .join('\n…\n')
+          .slice(0, 2000)}`
+      }
+    }
+    if (
+      this.checkpoint &&
+      ['write_file', 'edit_file', 'delete_file', 'run_command'].includes(name)
+    ) {
+      const generation = this.generation
+      await this.checkpoint(`Before ${name}: ${String(args['path'] ?? args['command'])}`)
+      // Stop pressed while saving: the action must not start afterwards
+      if (generation !== this.generation) return { ok: false, text: `ERROR: ${name} was stopped.` }
+    }
     const out = await this.run(spec, name, args)
     if (gate?.allow) this.safety?.finish(gate, out)
+    if (rejected) return { ...out, text: out.text + rejected, applied: args }
     return chainNote ? { ...out, text: `${chainNote}\n${out.text}` } : out
+  }
+
+  private async dropsTests(name: string, args: Record<string, unknown>): Promise<boolean> {
+    const path = String(args['path'] ?? '')
+    if (!TEST_FILE.test(path)) return false
+    const count = (t: string): number => t.match(TEST_LINE)?.length ?? 0
+    if (name === 'edit_file') return count(String(args['newText'])) < count(String(args['oldText']))
+    if (name !== 'write_file' || !this.files) return false
+    return count(String(args['content'])) < count(await this.files.current(path))
   }
 
   private async run(
@@ -387,6 +502,10 @@ export class ToolRegistry implements ToolHost {
         return name === 'web_search'
           ? await this.web.search(w.query, w.n)
           : await this.web.fetchUrl(w.url, w.maxChars, w.startAt)
+      }
+      if (this.linux && name === 'run_linux') {
+        const a = args as { command: string; timeoutSec?: number }
+        return await this.linux.run(a.command, a.timeoutSec)
       }
       if (this.hunter && HUNT_SPECS.includes(spec)) {
         if (name === 'list_tools') return this.hunter.list()
@@ -495,6 +614,7 @@ export class ToolRegistry implements ToolHost {
     this.files?.interrupt()
     this.web?.interrupt()
     this.hunter?.interrupt()
+    this.linux?.interrupt()
     this.terminal.interrupt()
   }
 }

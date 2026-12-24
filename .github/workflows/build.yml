@@ -13,8 +13,12 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npm run dist -- --publish never
+      - run: npm run e2e
+      - run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
           name: photon-installer
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml

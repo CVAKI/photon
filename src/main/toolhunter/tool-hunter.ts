@@ -112,10 +112,12 @@ function removeFolder(dir: string): void {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
+const envToken = (): string | undefined =>
+  process.env['PHOTON_GITHUB_TOKEN'] || process.env['GITHUB_TOKEN'] || undefined
+
 export class ToolHunter implements HunterTools {
   private ac: AbortController | undefined
-  private token: string | undefined
-  private tokenLoaded = false
+  private token: Promise<string | undefined> | undefined
 
   constructor(private d: HunterDeps) {
     // the search code reads the abort signal and the token through these hooks
@@ -123,28 +125,29 @@ export class ToolHunter implements HunterTools {
     d.source.githubToken = () => this.githubToken()
   }
 
-  private githubToken(): string | undefined {
-    if (!this.tokenLoaded) {
-      this.tokenLoaded = true
-      const enc = this.d.registry.githubTokenEnc()
-      try {
-        if (enc && this.d.secrets) this.token = this.d.secrets.decrypt(enc)
-      } catch {
-        this.token = undefined
-      }
-      this.token ||= process.env['PHOTON_GITHUB_TOKEN'] || process.env['GITHUB_TOKEN'] || undefined
-    }
-    return this.token
+  private githubToken(): Promise<string | undefined> {
+    // one decrypt, shared by searches that start at the same moment
+    return (this.token ??= this.readToken())
   }
 
-  setGithubToken(token: string | null): ToolsResult {
+  private async readToken(): Promise<string | undefined> {
+    let saved: string | undefined
+    const enc = this.d.registry.githubTokenEnc()
+    try {
+      if (enc && this.d.secrets) saved = await this.d.secrets.decrypt(enc)
+    } catch {
+      saved = undefined
+    }
+    return saved || envToken()
+  }
+
+  async setGithubToken(token: string | null): Promise<ToolsResult> {
     try {
       const t = token?.trim()
-      if (t && !this.d.secrets?.available())
+      if (t && !(await this.d.secrets?.available()))
         return { ok: false, error: 'Secure storage is not available here.' }
-      this.d.registry.setGithubTokenEnc(t ? this.d.secrets!.encrypt(t) : undefined)
-      this.token = t || undefined
-      this.tokenLoaded = !!t
+      this.d.registry.setGithubTokenEnc(t ? await this.d.secrets!.encrypt(t) : undefined)
+      this.token = t ? Promise.resolve(t) : undefined
       return { ok: true }
     } catch (e) {
       return { ok: false, error: message(e) }
@@ -160,7 +163,8 @@ export class ToolHunter implements HunterTools {
     return {
       folder: this.d.toolsDir,
       tools: this.d.registry.list(),
-      githubToken: !!this.githubToken()
+      // saved or from the environment; no need to decrypt it just to show that
+      githubToken: !!(this.d.registry.githubTokenEnc() || envToken())
     }
   }
 

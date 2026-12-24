@@ -9,3 +9,10 @@
 - **Key pool**: ordered set of API keys for one provider with health state.
 - **HITL**: human-in-the-loop approval for risky actions.
 - **Work order (WO)**: a self-contained unit of build work with acceptance criteria.
+
+
+- **Web view**: the agent-controlled browser pane that replaces the terminal in the left pane. Isolated profile, visible to the user.
+- **Handoff**: the agent pauses and asks the user to do a step in the web view (bot check, login, payment).
+- **Inspector**: console, elements, network and storage panels for the web view, used by the agent and the user.
+- **Preview server**: loopback-only static server that shows a workspace folder in the web view.
+- **WSL shell**: a Linux shell tab (Windows Subsystem for Linux), for example Ubuntu or Kali.

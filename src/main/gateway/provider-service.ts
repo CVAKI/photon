@@ -76,7 +76,7 @@ export class ProviderService {
     input: SaveKeyInput
   ): Promise<ProviderResult<{ keyId: string; models: ModelInfo[] }>> {
     const { store } = this.d
-    if (!store.secrets.available()) {
+    if (!(await store.secrets.available())) {
       return {
         ok: false,
         error: 'Secure storage is not available on this PC, so keys cannot be saved safely.'
@@ -85,7 +85,7 @@ export class ProviderService {
     const data = await store.load()
     const key = input.key.trim()
     for (const k of data.keys.filter((k) => k.provider === input.provider)) {
-      if (this.decrypt(k.enc) === key)
+      if ((await this.decrypt(k.enc)) === key)
         return { ok: false, error: `This key is already saved as "${k.label}".` }
     }
     let models: ModelInfo[]
@@ -99,7 +99,7 @@ export class ProviderService {
       id: keyId,
       provider: input.provider,
       label: input.label.trim(),
-      enc: store.secrets.encrypt(key),
+      enc: await store.secrets.encrypt(key),
       last4: key.slice(-4),
       createdAt: this.now()
     })
@@ -217,7 +217,7 @@ export class ProviderService {
     if (provider !== 'ollama') {
       const k = data.keys.find((x) => x.provider === provider)
       if (!k) return { ok: false, error: `Add a ${PROVIDER_LABELS[provider]} API key first.` }
-      key = this.decrypt(k.enc)
+      key = await this.decrypt(k.enc)
     }
     try {
       const models = await this.d.adapterFor(provider).listModels(key)
@@ -252,7 +252,7 @@ export class ProviderService {
     if (provider !== 'ollama') {
       const k = data.keys.find((x) => x.provider === provider)
       if (!k) return { ok: false, error: `Add a ${PROVIDER_LABELS[provider]} API key first.` }
-      key = this.decrypt(k.enc)
+      key = await this.decrypt(k.enc)
     }
     const adapter = this.d.adapterFor(provider)
     const tool: ToolDef = {
@@ -335,12 +335,18 @@ export class ProviderService {
     provider: ProviderId
   ): Promise<{ id: string; label: string; key: string; budget?: number }[]> {
     const data = await this.d.store.load()
-    return data.keys
+    const mine = data.keys
       .filter((k) => k.provider === provider)
-      .map((k) => ({ id: k.id, label: k.label, key: this.decrypt(k.enc), budget: k.budget }))
+      .map(async (k) => ({
+        id: k.id,
+        label: k.label,
+        key: await this.decrypt(k.enc),
+        budget: k.budget
+      }))
+    return Promise.all(mine)
   }
 
-  private decrypt(enc: string): string {
+  private decrypt(enc: string): Promise<string> {
     return this.d.store.secrets.decrypt(enc)
   }
 }

@@ -1,3 +1,6 @@
+import type { WorkMode } from './work-mode'
+import type { RestoredEntry } from './internal-messages'
+import type { UpdateAction, UpdateState } from './update'
 import type { TermCreateOpts, TermCreateResult } from './terminal'
 import type { AdoptedTerminal, AgentToolCall, ToolOutcome } from './agent-tools'
 import type { AgentEvent } from './agent-events'
@@ -5,6 +8,7 @@ import type { DirEntry, WorkspaceInfo } from './workspace'
 import type { SkillInfo, SkillResult } from './skills'
 import type { ToolsResult, ToolsState } from './tools'
 import type { ApprovalMode, AuditDecision, AuditEntry, Decision, SafetyState } from './safety'
+import type { CheckpointList, RestorePlan } from './checkpoint'
 import type { MemoryKind, MemorySettings, MemoryState } from './memory'
 import type {
   BudgetConfig,
@@ -29,6 +33,11 @@ import type {
 
 // Shape of window.photon. Each work order adds a namespace.
 export interface PhotonApi {
+  update: {
+    get(): Promise<UpdateState | null>
+    act(action: UpdateAction): void
+    onState(cb: (state: UpdateState | null) => void): () => void
+  }
   readonly version: string
   /** Frameless-window controls (custom title bar). */
   win: {
@@ -46,6 +55,8 @@ export interface PhotonApi {
     write(id: string, data: string): void
     resize(id: string, cols: number, rows: number): void
     kill(id: string): Promise<void>
+    /** Tells the shell side the view was cleared, so both agree where the cursor is. */
+    clear(id: string): void
     onData(cb: (id: string, data: string) => void): () => void
     onExit(cb: (id: string, code: number) => void): () => void
     /** A terminal opened by the app itself (background job): show it as a tab. */
@@ -55,11 +66,13 @@ export interface PhotonApi {
   agent: {
     tool(call: AgentToolCall): Promise<ToolOutcome>
     /** Starts an agent turn. Progress arrives through onEvent; resolves as soon as the turn has started. */
-    run(text: string): Promise<{ ok: boolean; error?: string }>
+    run(text: string, mode?: WorkMode): Promise<{ ok: boolean; error?: string }>
     /** Stop button: halts the model call and sends Ctrl+C to the running command. */
     stop(): void
     /** New conversation (forgets the history). */
     reset(): void
+    /** The last chat's messages after a restart (the agent continues it), or null. */
+    restore(): Promise<RestoredEntry[] | null>
     onEvent(cb: (e: AgentEvent) => void): () => void
   }
   /** The agent's working folder. Folders are only ever chosen through the system dialog. */
@@ -81,17 +94,36 @@ export interface PhotonApi {
     remove(id: string): Promise<SkillResult>
   }
   /** Approval modes, the approval cards and the audit log (WO-013). */
+  checkpoints: {
+    list(): Promise<CheckpointList>
+    plan(id: string): Promise<RestorePlan>
+    restore(id: string): Promise<RestorePlan>
+  }
+  clipboard: {
+    read(): Promise<string>
+    write(text: string): Promise<void>
+  }
   safety: {
+    setSteps(n: number): Promise<SafetyState>
     state: () => Promise<SafetyState>
     setMode: (mode: ApprovalMode) => Promise<SafetyState>
     /** Answers an approval card. */
-    decide: (id: string, decision: Decision) => Promise<boolean>
+    decide: (id: string, decision: Decision, accepted?: number[]) => Promise<boolean>
+    setReview: (on: boolean) => Promise<SafetyState>
     audit: (query?: {
       limit?: number
       decision?: AuditDecision
       text?: string
     }) => Promise<AuditEntry[]>
     clearAudit: () => Promise<void>
+  }
+  /** Photon's own Linux shell (WO-028). */
+  linux: {
+    ready(): Promise<boolean>
+    log(): Promise<string>
+    screen(): Promise<{ running: boolean; text: string }>
+    clear(): Promise<void>
+    setup(): Promise<{ ok: boolean; message: string }>
   }
   /** Tools the agent installed (WO-012). */
   tools: {

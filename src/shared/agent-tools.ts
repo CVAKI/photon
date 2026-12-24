@@ -76,10 +76,14 @@ export type ParsedAgentToolCall = z.infer<typeof AgentToolCallSchema>
 
 export interface ToolOutcome {
   ok: boolean
+  /** Set when the user accepted only part of an edit: the arguments really used. */
+  applied?: Record<string, unknown>
   /** What the model would read as the tool_result. */
   text: string
   /** The path jail (or a blocked command) refused the call: the turn ends so the user hears about it. */
   refused?: boolean
+  /** The user pressed Deny on the approval card. */
+  denied?: boolean
   /** What the chat shows when the turn ends because of a refusal. */
   notice?: string
 }

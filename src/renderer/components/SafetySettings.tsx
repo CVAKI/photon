@@ -40,6 +40,8 @@ const when = (at: number): string =>
 export function SafetySettings(): React.JSX.Element {
   const {
     mode,
+    reviewEdits,
+    setReview,
     entries,
     filter,
     text,
@@ -77,6 +79,14 @@ export function SafetySettings(): React.JSX.Element {
           </label>
         ))}
       </div>
+      <label className="review-switch">
+        <input
+          type="checkbox"
+          checked={reviewEdits}
+          onChange={(e) => void setReview(e.target.checked)}
+        />
+        <span>Ask before every file edit and command, and let me pick which changes to keep</span>
+      </label>
       <h3>Audit log</h3>
       <p className="hint">
         Every tool call, the risk it was given and what was decided. The newest 5000 are kept.

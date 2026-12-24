@@ -113,6 +113,12 @@ export abstract class OpenAICompatibleAdapter implements ProviderAdapter {
     await this.listModels(apiKey, signal)
   }
 
+  /** Only providers that document a reasoning setting send one. */
+  protected reasoningBody(req: ChatRequest): Record<string, unknown> {
+    void req
+    return {}
+  }
+
   async *stream(req: ChatRequest, apiKey: string): AsyncGenerator<StreamChunk> {
     const body: Record<string, unknown> = {
       model: req.model,
@@ -124,6 +130,7 @@ export abstract class OpenAICompatibleAdapter implements ProviderAdapter {
     if (req.tools?.length) body['tools'] = toOpenAITools(req.tools)
     if (req.maxTokens) body[this.maxTokensParam] = req.maxTokens
     if (req.temperature !== undefined) body['temperature'] = req.temperature
+    Object.assign(body, this.reasoningBody(req))
 
     const { res, release } = await openResponse(
       this.baseUrl + this.chatPath,

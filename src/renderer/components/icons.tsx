@@ -81,6 +81,7 @@ const PATHS: Record<string, React.JSX.Element> = {
       <path d="M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5h6V7" />
     </>
   ),
+  undo: <path d="M9 5 4 10l5 5M4 10h10.5a5.5 5.5 0 0 1 0 11H11" />,
   update: <path d="M12 20V9m0 0-4 4m4-4 4 4M5 4h14" />,
   plus: <path d="M12 5v14M5 12h14" />,
   download: <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />,
@@ -130,6 +131,7 @@ export type IconName =
   | 'refresh'
   | 'trash'
   | 'update'
+  | 'undo'
 
 export function Icon({
   name,

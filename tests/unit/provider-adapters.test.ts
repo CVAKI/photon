@@ -262,6 +262,13 @@ describe('request shapes', () => {
     })
   })
 
+  it('is sent to OpenRouter only when asked, and not to OpenAI', async () => {
+    const or = await lastChat('openrouter', { lowReasoning: true })
+    expect(or.body).toMatchObject({ reasoning: { effort: 'low' } })
+    expect((await lastChat('openrouter', {})).body).not.toHaveProperty('reasoning')
+    expect((await lastChat('openai', { lowReasoning: true })).body).not.toHaveProperty('reasoning')
+  })
+
   it('openrouter uses max_tokens; venice turns its own system prompt off', async () => {
     expect((await lastChat('openrouter', { maxTokens: 300 })).body).toMatchObject({
       max_tokens: 300

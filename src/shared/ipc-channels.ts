@@ -11,6 +11,7 @@ export const IPC = {
   termWrite: 'term:write',
   termResize: 'term:resize',
   termKill: 'term:kill',
+  termClear: 'term:clear',
   termData: 'term:data', // main -> renderer
   termExit: 'term:exit', // main -> renderer
   // WO-004: agent terminal tools
@@ -19,6 +20,7 @@ export const IPC = {
   agentRun: 'agent:run',
   agentStop: 'agent:stop',
   agentReset: 'agent:reset',
+  agentRestore: 'agent:restore',
   agentEvent: 'agent:event', // main -> renderer
   termAdopt: 'term:adopt', // main -> renderer: a terminal main opened (background job) needs a tab
   // WO-008: workspace
@@ -41,9 +43,17 @@ export const IPC = {
   memorySessionDelete: 'memory:session-delete',
   memorySettings: 'memory:settings',
   memoryExport: 'memory:export',
+  // WO-016: checkpoints
+  checkpointList: 'checkpoint:list',
+  checkpointPlan: 'checkpoint:plan',
+  checkpointRestore: 'checkpoint:restore',
   // WO-013: safety
   safetyState: 'safety:state',
   safetySetMode: 'safety:set-mode',
+  safetySetReview: 'safety:set-review',
+  safetySetSteps: 'safety:set-steps',
+  clipboardRead: 'clipboard:read',
+  clipboardWrite: 'clipboard:write',
   safetyAudit: 'safety:audit',
   safetyAuditClear: 'safety:audit-clear',
   agentApproval: 'agent:approval',
@@ -54,8 +64,16 @@ export const IPC = {
   telemetrySetPrices: 'telemetry:set-prices',
   telemetrySetOtel: 'telemetry:set-otel',
   telemetryClear: 'telemetry:clear',
+  updateState: 'update:state', // main -> renderer
+  updateGet: 'update:get',
+  updateAct: 'update:act',
   telemetryChanged: 'telemetry:changed', // main -> renderer
   // WO-012: tools
+  linuxReady: 'linux:ready',
+  linuxClear: 'linux:clear',
+  linuxScreen: 'linux:screen',
+  linuxLog: 'linux:log',
+  linuxSetup: 'linux:setup',
   toolsState: 'tools:state',
   toolsUninstall: 'tools:uninstall',
   toolsUpdate: 'tools:update',

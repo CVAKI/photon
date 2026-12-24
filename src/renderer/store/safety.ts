@@ -3,6 +3,10 @@ import type { ApprovalMode, AuditDecision, AuditEntry } from '@shared/safety'
 
 interface SafetyStore {
   mode: ApprovalMode
+  reviewEdits: boolean
+  setReview: (on: boolean) => Promise<void>
+  maxSteps: number
+  setSteps: (n: number) => Promise<void>
   entries: AuditEntry[]
   filter: AuditDecision | ''
   text: string
@@ -16,13 +20,23 @@ interface SafetyStore {
 
 export const useSafety = create<SafetyStore>((set, get) => ({
   mode: 'ask-risky',
+  reviewEdits: false,
+  setReview: async (on) => {
+    const api = window.photon?.safety
+    if (api) set({ reviewEdits: (await api.setReview(on)).reviewEdits })
+  },
+  maxSteps: 25,
+  setSteps: async (n) => {
+    const api = window.photon?.safety
+    if (api) set({ maxSteps: (await api.setSteps(n)).maxSteps })
+  },
   entries: [],
   filter: '',
   text: '',
   load: async () => {
     const api = window.photon?.safety
     if (!api) return
-    set({ mode: (await api.state()).mode })
+    set(await api.state())
     await get().refreshAudit()
   },
   setMode: async (m) => {

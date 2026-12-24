@@ -183,3 +183,15 @@ describe('read-only tools folder', () => {
     expect((await run('read_file', { path: join(outside, 'secret.txt') })).ok).toBe(false)
   })
 })
+
+it('edit_file works on a file with mixed line endings', async () => {
+  const file = join(ws.root(), 'mixed.js')
+  writeFileSync(file, 'const a = 1\nif (a) go()\r\n')
+  const out = await run('edit_file', {
+    path: 'mixed.js',
+    oldText: 'const a = 1\nif (a) go()',
+    newText: 'const a = 2\nif (a) go()'
+  })
+  expect(out.ok).toBe(true)
+  expect(readFileSync(file, 'utf8')).toBe('const a = 2\r\nif (a) go()\r\n')
+})

@@ -26,18 +26,25 @@ describe('chatToText', () => {
       category: 'delete',
       canAlways: true,
       decision: 'deny'
+    },
+    {
+      kind: 'verify',
+      id: '7',
+      round: 1,
+      results: [{ name: 'test', command: 'npm run test', ok: false, summary: '1 failing' }]
     }
   ]
   const text = chatToText(items, new Date('2026-12-16T00:00:00Z'))
 
-  it('keeps every kind of item in order', () => {
+  it('keeps every kind of item in order, including checks (WO-017)', () => {
     const order = [
       '## You',
       '## Agent',
       '## Tool: run_command [ok]',
       '## Tool: run_command [running]',
       '## Notice (error)',
-      '## Approval requested'
+      '## Approval requested',
+      '## Checks (round 1)'
     ]
     let at = -1
     for (const h of order) {
@@ -47,6 +54,8 @@ describe('chatToText', () => {
     }
     expect(text).toContain('2026-12-16T00:00:00.000Z')
     expect(text).toContain('Decision: deny')
+    expect(text).toContain('FAIL test: npm run test')
+    expect(text).toContain('1 failing')
   })
 
   it('includes the full tool output and pretty arguments', () => {

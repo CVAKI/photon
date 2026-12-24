@@ -5,9 +5,9 @@ import type { ChainStep, ModelInfo, ProviderId, Strategy } from '@shared/provide
 
 /** Encrypts secrets at rest. The real one wraps Electron's safeStorage (Windows DPAPI). */
 export interface Secrets {
-  available(): boolean
-  encrypt(plain: string): string
-  decrypt(enc: string): string
+  available(): Promise<boolean>
+  encrypt(plain: string): Promise<string>
+  decrypt(enc: string): Promise<string>
 }
 
 /** One JSON document on disk (or in memory for tests). */

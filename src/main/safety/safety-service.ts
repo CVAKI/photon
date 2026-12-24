@@ -5,6 +5,7 @@ import type { ToolOutcome } from '@shared/agent-tools'
 import type { AgentEvent } from '@shared/agent-events'
 import {
   APPROVAL_MODES,
+  STEPS,
   type ApprovalMode,
   type ApprovalRequest,
   type AuditDecision,
@@ -17,11 +18,11 @@ import { classifyCommand, type ClassifyContext } from './classifier'
 /** Tools that already ask the user themselves, with a dialog that shows more than a card could. */
 const DIALOG_TOOLS = new Set(['delete_file', 'create_skill', 'install_tool', 'uninstall_tool'])
 /** Tools that change things in the ask-always mode. */
-const CHANGING_TOOLS = new Set(['run_command', 'write_file', 'edit_file'])
+const CHANGING_TOOLS = new Set(['run_command', 'run_linux', 'write_file', 'edit_file'])
 const DENIED_BY_USER = /did not approve|not approved|user declined|was stopped/i
 
 export type GateResult =
-  | { allow: true; auditId: number; dialog: boolean }
+  | { allow: true; auditId: number; dialog: boolean; accepted?: number[] }
   | { allow: false; outcome: ToolOutcome; auditId: number }
 
 export interface SafetyDeps {
@@ -38,6 +39,7 @@ interface Pending {
   req: ApprovalRequest
   verdict: Verdict
   resolve: (d: Decision | 'stopped') => void
+  accepted?: number[]
 }
 
 export const BLOCKED_TEXT = (reason: string): string =>
@@ -55,13 +57,21 @@ export const BLOCKED_TEXT = (reason: string): string =>
  */
 export class SafetyService {
   private modeNow: ApprovalMode = 'ask-risky'
+  private review = false
+  private steps = STEPS.default
   private rules = new Set<string>()
   private downloaded = new Set<string>()
   private pending = new Map<string, Pending>()
 
   constructor(private d: SafetyDeps) {
     try {
-      const raw = JSON.parse(readFileSync(d.settingsFile, 'utf8')) as { mode?: string }
+      const raw = JSON.parse(readFileSync(d.settingsFile, 'utf8')) as {
+        mode?: string
+        reviewEdits?: boolean
+        maxSteps?: number
+      }
+      if (typeof raw.maxSteps === 'number') this.steps = clampSteps(raw.maxSteps)
+      this.review = raw.reviewEdits === true
       if (APPROVAL_MODES.includes(raw.mode as ApprovalMode)) this.modeNow = raw.mode as ApprovalMode
     } catch {
       // first run: the default
@@ -72,15 +82,38 @@ export class SafetyService {
     return this.modeNow
   }
 
+  reviewEdits(): boolean {
+    return this.review
+  }
+
+  maxSteps(): number {
+    return this.steps
+  }
+
+  setMaxSteps(n: number): void {
+    this.steps = clampSteps(n)
+    this.save()
+  }
+
+  setReviewEdits(on: boolean): void {
+    this.review = on
+    this.rules.clear()
+    this.save()
+  }
+
+  private save(): void {
+    mkdirSync(dirname(this.d.settingsFile), { recursive: true })
+    const tmp = `${this.d.settingsFile}.tmp`
+    writeFileSync(tmp, JSON.stringify({ mode: this.modeNow, reviewEdits: this.review, maxSteps: this.steps }), 'utf8')
+    renameSync(tmp, this.d.settingsFile)
+  }
+
   setMode(mode: ApprovalMode): void {
     if (!APPROVAL_MODES.includes(mode)) throw new Error('unknown mode')
     this.modeNow = mode
     // "always for this session" was said under another mode: start clean
     this.rules.clear()
-    mkdirSync(dirname(this.d.settingsFile), { recursive: true })
-    const tmp = `${this.d.settingsFile}.tmp`
-    writeFileSync(tmp, JSON.stringify({ mode }), 'utf8')
-    renameSync(tmp, this.d.settingsFile)
+    this.save()
     this.d.audit.record({
       at: Date.now(),
       tool: 'settings',
@@ -111,15 +144,23 @@ export class SafetyService {
   }
 
   /** The user pressed a button on a card. Unknown or already answered ids are ignored. */
-  decide(id: string, decision: Decision): boolean {
+  decide(id: string, decision: Decision, accepted?: number[]): boolean {
     const p = this.pending.get(id)
     if (!p) return false
+    if (accepted) p.accepted = accepted
     p.resolve(decision)
     return true
   }
 
   /** Judges a tool call. Never throws. */
-  async gate(tool: string, args: Record<string, unknown>): Promise<GateResult> {
+  async gate(
+    tool: string,
+    args: Record<string, unknown>,
+    /** WO-018 review mode: always ask, and show this. */
+    review?: string,
+    hunks?: ApprovalRequest['hunks'],
+    why?: string
+  ): Promise<GateResult> {
     const { action, verdict } = this.assess(tool, args)
     const mode = this.modeNow
     const base = {
@@ -152,15 +193,16 @@ export class SafetyService {
       return { allow: true, auditId: record('approved', 'Asks in its own dialog.'), dialog: true }
 
     const key = this.ruleKeyFor(tool, args, verdict)
-    if (verdict.tier === 'approval' && verdict.auto && this.rules.has(key))
+    if (review === undefined && verdict.tier === 'approval' && verdict.auto && this.rules.has(key))
       return { allow: true, auditId: record('rule', 'Allowed for this session.'), dialog: false }
 
     const mustAsk =
-      mode === 'ask-all'
+      review !== undefined ||
+      (mode === 'ask-all'
         ? CHANGING_TOOLS.has(tool)
         : mode === 'ask-risky'
           ? verdict.tier === 'approval'
-          : verdict.tier === 'approval' && !verdict.auto
+          : verdict.tier === 'approval' && !verdict.auto)
     if (!mustAsk) {
       this.noteDownloads(verdict)
       return {
@@ -175,13 +217,18 @@ export class SafetyService {
       tool,
       action,
       reason:
-        verdict.tier === 'safe'
-          ? 'Ask-always mode: every command and file change asks.'
-          : verdict.reason,
+        review !== undefined
+          ? (why ?? 'Review is on: nothing changes until you approve.')
+          : verdict.tier === 'safe'
+            ? 'Ask-always mode: every command and file change asks.'
+            : verdict.reason,
       category: verdict.category,
-      canAlways: verdict.auto
+      canAlways: review === undefined && verdict.auto,
+      ...(review ? { diff: review } : {}),
+      ...(hunks?.length ? { hunks } : {})
     }
-    const decision = await this.ask(req, verdict)
+    let accepted: number[] | undefined
+    const decision = await this.ask(req, verdict, (a) => (accepted = a))
     if (decision === 'deny' || decision === 'stopped') {
       const id = record(
         decision === 'stopped' ? 'stopped' : 'denied',
@@ -192,6 +239,7 @@ export class SafetyService {
         auditId: id,
         outcome: {
           ok: false,
+          ...(decision === 'deny' ? { denied: true } : {}),
           text:
             decision === 'stopped'
               ? 'Cancelled: the user pressed Stop before answering the approval card.'
@@ -204,7 +252,8 @@ export class SafetyService {
     return {
       allow: true,
       auditId: record(decision === 'always' ? 'always' : 'approved', 'The user said yes.'),
-      dialog: false
+      dialog: false,
+      ...(accepted ? { accepted } : {})
     }
   }
 
@@ -228,15 +277,21 @@ export class SafetyService {
 
   // ---- internals
 
-  private ask(req: ApprovalRequest, verdict: Verdict): Promise<Decision | 'stopped'> {
+  private ask(
+    req: ApprovalRequest,
+    verdict: Verdict,
+    picked: (accepted?: number[]) => void
+  ): Promise<Decision | 'stopped'> {
     return new Promise((resolve) => {
       const done = (d: Decision | 'stopped'): void => {
         if (!this.pending.delete(req.id)) return
         if (d === 'stopped')
           this.d.emit({ type: 'approval_resolved', id: req.id, decision: 'stopped' })
+        picked(entry.accepted)
         resolve(d)
       }
-      this.pending.set(req.id, { req, verdict, resolve: done })
+      const entry: Pending = { req, verdict, resolve: done }
+      this.pending.set(req.id, entry)
       this.d.emit({ type: 'approval_request', ...req })
     })
   }
@@ -265,6 +320,30 @@ export class SafetyService {
         const v = classifyCommand(command, { ...ctx, workspace: cwd, downloaded: this.downloaded })
         return { action: command, verdict: v }
       }
+      case 'run_linux':
+        // reaching Windows from Linux is never allowed (catches the plain ways, not a sandbox)
+        if (/\bdrvfs\b|wsl\.conf|\bmount\b.*\b[a-z]:/i.test(String(args['command'] ?? '')))
+          return {
+            action: `[Linux] ${String(args['command'])}`,
+            verdict: {
+              tier: 'blocked',
+              category: 'linux',
+              reason: 'This would give Linux access to Windows drives.',
+              auto: false,
+              ruleKey: 'run_linux'
+            }
+          }
+        // auto: false = asks in every mode, with no "Always for this session"
+        return {
+          action: `[Linux] ${String(args['command'] ?? '')}`,
+          verdict: {
+            tier: 'approval',
+            category: 'linux',
+            reason: 'Runs as root in the Linux shell. It can reach your network.',
+            auto: false,
+            ruleKey: 'run_linux'
+          }
+        }
       case 'write_file':
         return {
           action: `write_file ${String(args['path'] ?? '')} (${String(args['content'] ?? '').length} characters)`,
@@ -328,6 +407,9 @@ export class SafetyService {
     return v.ruleKey
   }
 }
+
+const clampSteps = (n: number): number =>
+  Number.isFinite(n) ? Math.min(STEPS.max, Math.max(STEPS.min, Math.round(n))) : STEPS.default
 
 function compactArgs(args: Record<string, unknown>): string {
   const s = JSON.stringify(args)

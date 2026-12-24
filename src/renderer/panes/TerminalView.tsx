@@ -8,7 +8,7 @@ import { onTerminalExit, subscribeData } from '../terminalBus'
 import { registerFocus } from '../focus'
 import { useUi } from '../store/ui'
 import { useTerminals } from '../store/terminals'
-import { bufferToText, registerTerminalText } from '../transcript'
+import { bufferToText, registerTerminalClear, registerTerminalText } from '../transcript'
 
 function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -50,6 +50,9 @@ export function TerminalView({ id, active }: Props): React.JSX.Element {
       cursorBlink: true,
       scrollback: 10000,
       allowProposedApi: true,
+      ...(navigator.userAgent.includes('Windows')
+        ? { windowsPty: { backend: 'conpty' as const } }
+        : {}),
       theme: termTheme()
     })
     const f = new FitAddon()
@@ -73,11 +76,12 @@ export function TerminalView({ id, active }: Props): React.JSX.Element {
       if (e.type !== 'keydown' || !e.ctrlKey) return true
       const k = e.key.toLowerCase()
       if (k === 'c' && (e.shiftKey || t.hasSelection()) && !e.altKey) {
-        void navigator.clipboard.writeText(t.getSelection())
+        void window.photon?.clipboard.write(t.getSelection())
         return false
       }
       if (k === 'v' && !e.altKey) {
-        void navigator.clipboard.readText().then((txt) => t.paste(txt))
+        e.preventDefault() // or the browser pastes a second time
+        paste()
         return false
       }
       if (k === 'f' && !e.altKey && !e.shiftKey) {
@@ -86,6 +90,24 @@ export function TerminalView({ id, active }: Props): React.JSX.Element {
       }
       return true
     })
+
+    // Right-click: copy the selection, or paste when nothing is selected (a setting).
+    // Ctrl+V reads through the same bridge.
+    const paste = (): void => {
+      void window.photon?.clipboard.read().then((txt) => {
+        if (txt) t.paste(txt)
+      })
+    }
+    const onMenu = (e: MouseEvent): void => {
+      if (!useUi.getState().rightClickPaste) return
+      e.preventDefault()
+      if (t.hasSelection()) {
+        void window.photon?.clipboard.write(t.getSelection())
+        t.clearSelection()
+      } else paste()
+      t.focus()
+    }
+    el.addEventListener('contextmenu', onMenu)
 
     const sendSize = (): void => {
       if (t.cols > 0 && t.rows > 0) api.resize(id, t.cols, t.rows)
@@ -96,9 +118,38 @@ export function TerminalView({ id, active }: Props): React.JSX.Element {
       f.fit()
     }
 
-    t.onData((d) => api.write(id, d))
+    // both sides must forget the same lines
+    const wipe = (): void => {
+      t.clear()
+      api.clear(id)
+    }
+
+    // A new shell can leave a second prompt behind, so the Agent tab is cleared once it has gone quiet.
+    let startClear = useTerminals.getState().tabs.some((x) => x.id === id && x.agent && !x.job)
+    let quiet: ReturnType<typeof setTimeout> | null = null
+    // an earlier version saved the terminal text to disk: remove what it left
+    try {
+      localStorage.removeItem('photon-agent-terminal')
+    } catch {
+      // storage unavailable: nothing to remove
+    }
+
+    t.onData((d) => {
+      // xterm also sends replies to the shell's questions here; only Enter means a command was run
+      if (d === '\r') startClear = false
+      api.write(id, d)
+    })
     t.onResize(sendSize)
-    const offData = subscribeData(id, (d) => t.write(d))
+    const offData = subscribeData(id, (d) => {
+      t.write(d)
+      if (!startClear) return
+      if (quiet) clearTimeout(quiet)
+      quiet = setTimeout(() => {
+        startClear = false
+        // after what is still queued has been drawn
+        t.write('', wipe)
+      }, 1000)
+    })
     const offExit = onTerminalExit((tid, code) => {
       if (tid !== id) return
       t.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`)
@@ -113,15 +164,19 @@ export function TerminalView({ id, active }: Props): React.JSX.Element {
     refit()
     sendSize()
     const offText = registerTerminalText(id, () => bufferToText(t.buffer.active))
+    const offClear = registerTerminalClear(id, wipe)
     const offFocus = registerFocus('terminal', () => {
       if (activeRef.current) t.focus()
     })
 
     return () => {
+      if (quiet) clearTimeout(quiet)
       offText()
+      offClear()
       offFocus()
       offData()
       offExit()
+      el.removeEventListener('contextmenu', onMenu)
       ro.disconnect()
       t.dispose()
       term.current = null

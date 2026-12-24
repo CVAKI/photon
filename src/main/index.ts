@@ -3,19 +3,25 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  clipboard,
   Menu,
   shell,
   session,
   net,
   safeStorage
 } from 'electron'
-import { existsSync } from 'node:fs'
+import electronUpdater from 'electron-updater'
+import { startAutoUpdate } from './updater'
+import { fakeUpdater } from './fake-updater'
+import { existsSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { APP_NAME } from '@shared/types'
 import { IPC } from '@shared/ipc-channels'
 import { TerminalService } from './terminal/terminal-service'
 import { registerTerminalIpc } from './ipc/terminal'
 import { registerAgentIpc } from './ipc/agent'
+import { LinuxShell } from './linux/linux-shell'
+import { runUserTool } from './agent/user-command'
 import { JobManager } from './terminal/job-manager'
 import { AgentTerminal } from './agent/agent-terminal'
 import { createProviderService, registerProviderIpc } from './ipc/provider'
@@ -38,6 +44,8 @@ import { ToolRegistry as InstalledTools } from './toolhunter/registry'
 import { defaultExec } from './toolhunter/sources'
 import { registerToolsIpc } from './ipc/tools'
 import { AuditLog } from './safety/audit-log'
+import { CheckpointService } from './workspace/checkpoint-service'
+import { registerCheckpointIpc } from './ipc/checkpoints'
 import { SafetyService } from './safety/safety-service'
 import { registerSafetyIpc } from './ipc/safety'
 import { Telemetry } from './telemetry/metrics'
@@ -270,16 +278,23 @@ app.whenReady().then(() => {
       return r.response === 1
     },
     secrets: {
-      available: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
-      decrypt: (enc) => safeStorage.decryptString(Buffer.from(enc, 'base64'))
+      available: () => safeStorage.isAsyncEncryptionAvailable(),
+      encrypt: async (plain) => (await safeStorage.encryptStringAsync(plain)).toString('base64'),
+      decrypt: async (enc) =>
+        (await safeStorage.decryptStringAsync(Buffer.from(enc, 'base64'))).result
     },
     source: {
       fetcher: (url, init) => net.fetch(url, init as Parameters<typeof net.fetch>[1]),
       exec: defaultExec
     }
   })
-  registerToolsIpc(hunter, () => win)
+  // e2e only: behave like a PC with no Linux shell, whatever this PC has
+  const linux = new LinuxShell(
+    !app.isPackaged && process.env['PHOTON_E2E_NO_LINUX'] === '1'
+      ? async () => ({ code: 1, out: 'WSL is not installed' })
+      : undefined
+  )
+  registerToolsIpc(hunter, () => win, linux)
   const memory = new MemoryService(join(app.getPath('userData'), 'memory.db'), ollamaEmbedder())
   registerMemoryIpc(memory, () => win)
   // WO-013: every tool call goes through the safety gate (risk tier, approval mode, audit log)
@@ -306,7 +321,17 @@ app.whenReady().then(() => {
     })
   })
   registerSafetyIpc(safety, audit, () => win)
+  // the page itself is refused clipboard access, so copy and paste go through here, for our window only
+  ipcMain.handle(IPC.clipboardRead, (e) => (e.sender === win?.webContents ? clipboard.readText() : ''))
+  ipcMain.handle(IPC.clipboardWrite, (e, text: unknown) => {
+    if (e.sender === win?.webContents && typeof text === 'string') clipboard.writeText(text)
+  })
+  const checkpoints = new CheckpointService(join(app.getPath('userData'), 'checkpoints'), () =>
+    workspace.root()
+  )
+  registerCheckpointIpc(checkpoints, () => win)
   const runtime = new AgentRuntime({
+    maxSteps: () => safety.maxSteps(),
     ...createMemoryHooks(
       memory,
       counted,
@@ -327,12 +352,15 @@ app.whenReady().then(() => {
         searchFetcher: (url, init) => net.fetch(url, init as Parameters<typeof net.fetch>[1])
       }),
       hunter,
-      safety
+      safety,
+      linux,
+      (label) => checkpoints.save(label)
     ),
     promptExtra: () => [...skills.promptIndex(), ...hunter.promptIndex()],
     workspace: () => workspace.root(),
     emit: (e) => send(IPC.agentEvent, e),
     delegation: true,
+    verify: true,
     onDelegate: ({ agent, task, ok }) => {
       audit.record({
         at: Date.now(),
@@ -354,9 +382,50 @@ app.whenReady().then(() => {
     () => runtime.session,
     () => win
   )
-  registerAgentIpc(agentTerminal, runtime, () => win?.webContents ?? null)
+  registerAgentIpc(
+    runtime,
+    () => win?.webContents ?? null,
+    () => memory.startFresh(),
+    (raw) => runUserTool(raw, agentTerminal, safety, () => workspace.root())
+  )
+  ipcMain.handle(IPC.agentRestore, (e) => {
+    if (e.sender !== win?.webContents || runtime.running || runtime.messages.length > 0) return null
+    const last = memory.restorable()
+    if (!last) return null
+    runtime.resume(last.id, last.messages)
+    return memory.restorableView(last.id)
+  })
   registerProviderIpc(providers, () => win?.webContents ?? null)
   createWindow(splash)
+  // installed app only: a dev or test run must never replace itself (PHOTON_FAKE_UPDATE shows a pretend one)
+  const source = app.isPackaged
+    ? electronUpdater.autoUpdater
+    : process.env['PHOTON_FAKE_UPDATE'] === '1'
+      ? fakeUpdater()
+      : null
+  const updates =
+    source &&
+    startAutoUpdate(source, {
+      publish: (state) => send(IPC.updateState, state),
+      // an installed app has no console: keep the lines where they can be read
+      log: (line) => {
+        try {
+          appendFileSync(
+            join(app.getPath('userData'), 'update.log'),
+            `${new Date().toISOString()} ${line}\n`
+          )
+        } catch {
+          // logging must never break the app
+        }
+      }
+    })
+  ipcMain.handle(IPC.updateGet, (e) =>
+    e.sender === win?.webContents ? (updates?.state() ?? null) : null
+  )
+  ipcMain.on(IPC.updateAct, (e, action: unknown) => {
+    if (e.sender !== win?.webContents) return
+    if (action === 'download' || action === 'install' || action === 'later') updates?.act(action)
+  })
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

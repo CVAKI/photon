@@ -18,9 +18,9 @@ class MemFile implements DocStore {
 }
 // "encryption" you can recognise in the file: reversed + prefix
 const fakeSecrets = (available = true): Secrets => ({
-  available: () => available,
-  encrypt: (p) => 'enc:' + [...p].reverse().join(''),
-  decrypt: (e) => [...e.slice(4)].reverse().join('')
+  available: async () => available,
+  encrypt: async (p) => 'enc:' + [...p].reverse().join(''),
+  decrypt: async (e) => [...e.slice(4)].reverse().join('')
 })
 
 const MODELS: ModelInfo[] = [{ id: 'm1', tools: true }, { id: 'm2' }]

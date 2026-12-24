@@ -29,3 +29,16 @@
 1. Agent proposes `Remove-Item C:\Users\... -Recurse`.
 2. Classifier: needs-approval (outside workspace). Card shows exact command + reason.
 3. User denies -> agent receives denial and chooses another path.
+
+
+## RW-7 Agent browses and hands off
+1. Agent calls `web_open(url)`; policy check; new domain asks once; the left pane switches to the web view with the banner.
+2. Agent reads, clicks and types; the inspector logs everything.
+3. The page shows a bot check: agent calls `ask_user_to_act("Tick 'I am not a robot', then press Done")`; the turn pauses; screenshots and reads are suppressed.
+4. The user acts and presses Done; the agent re-reads the page and continues.
+5. Stop at any time detaches the agent and ends the turn.
+
+## RW-8 Agent runs a Linux command
+1. Agent calls `run_command(shell: wsl, command)`; the classifier applies POSIX and interop rules.
+2. A WSL tab opens (or is reused) in the workspace folder (/mnt/c/...).
+3. Output and exit code return as for PowerShell; Stop sends Ctrl+C.

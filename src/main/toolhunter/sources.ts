@@ -55,7 +55,7 @@ export const defaultExec: ExecFn = async (file, args, timeoutMs) => {
 export interface SourceDeps {
   fetcher: Fetcher
   exec: ExecFn
-  githubToken?: () => string | undefined
+  githubToken?: () => Promise<string | undefined> | string | undefined
   timeoutMs?: number
   /** Extra tries after a server error (HTTP 5xx) or a network error. Default 2. */
   retries?: number
@@ -152,7 +152,7 @@ export async function searchGithub(
   n: number,
   deps: SourceDeps
 ): Promise<Candidate[]> {
-  const token = deps.githubToken?.()
+  const token = await deps.githubToken?.()
   const q = encodeURIComponent(`${query} archived:false`)
   let json: Json
   try {
@@ -612,7 +612,7 @@ export async function describeTool(
     }
   }
   if (source === 'github') {
-    const token = deps.githubToken?.()
+    const token = await deps.githubToken?.()
     const r = obj(
       await getJson(`https://api.github.com/repos/${name}`, deps, {
         accept: 'application/vnd.github+json',

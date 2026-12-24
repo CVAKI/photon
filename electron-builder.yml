@@ -4,6 +4,12 @@ productName: Phot(γ)n
 executableName: Photon
 # node-pty 1.1.0 ships ready-made Windows binaries, so nothing needs compiling.
 npmRebuild: false
+# where the installed app looks for new versions (builds never upload by themselves)
+publish:
+  provider: github
+  owner: CVAKI
+  repo: photon
+  releaseType: release
 directories:
   output: dist
 files:

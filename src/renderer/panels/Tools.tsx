@@ -1,3 +1,4 @@
+import { LinuxSetup } from '../components/LinuxSetup'
 import { useCallback, useEffect, useState } from 'react'
 import type { InstalledTool, ToolsState } from '@shared/tools'
 import { PanelHead } from '../components/PanelHead'
@@ -136,6 +137,7 @@ export function Tools(): React.JSX.Element {
           ))}
         </ul>
         {busy && <p className="hint">Working… the command runs in the Agent terminal.</p>}
+        <LinuxSetup />
         <div className="tool-token">
           <label htmlFor="gh-token">GitHub token (optional)</label>
           <p className="hint">

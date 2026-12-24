@@ -40,6 +40,11 @@ export class Screen {
     this.term.resize(cols, rows)
   }
 
+  clear(): void {
+    // queued after pending writes, so earlier output cannot reappear
+    this.term.write('', () => this.term.clear())
+  }
+
   /** True once old lines have scrolled out of the scrollback and are gone. */
   get overflowed(): boolean {
     return this.term.buffer.active.baseY >= this.scrollback

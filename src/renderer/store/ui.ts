@@ -21,6 +21,12 @@ interface UiState {
   nav: NavId
   theme: Theme
   layout: PaneLayout | undefined
+  /** True once the welcome screen was finished or skipped (or keys already existed). */
+  onboarded: boolean
+  /** Right-click copies the selected text, or pastes when nothing is selected. */
+  rightClickPaste: boolean
+  setRightClickPaste: (on: boolean) => void
+  finishOnboarding: () => void
   setNav: (nav: NavId) => void
   toggleTheme: () => void
   setLayout: (layout: PaneLayout) => void
@@ -32,6 +38,10 @@ export const useUi = create<UiState>()(
       nav: 'chat',
       theme: 'dark',
       layout: undefined,
+      onboarded: false,
+      rightClickPaste: false,
+      setRightClickPaste: (rightClickPaste) => set({ rightClickPaste }),
+      finishOnboarding: () => set({ onboarded: true }),
       setNav: (nav) => set({ nav }),
       toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
       setLayout: (layout) => set({ layout })

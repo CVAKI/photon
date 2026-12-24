@@ -20,3 +20,7 @@
 | Logging | pino | |
 
 Language: TypeScript everywhere (main, preload, renderer). The user may start in plain JS; types are recommended for the IPC contracts.
+
+
+## Decision: web view (v1.1)
+Electron WebContentsView + Chrome DevTools Protocol (`webContents.debugger`), not Playwright. Reason: the user must see the page, take over for handoffs and use the same inspector. Playwright would open a separate browser, add about 150 MB to the installer and cannot hand control to the user in the same pane. Linux shell: `wsl.exe` through node-pty, not a bundled Linux.

@@ -224,6 +224,21 @@ export class TerminalService {
     }
   }
 
+  /**
+   * The view was cleared. ConPTY keeps its own copy of the screen and places later output by it,
+   * so without this the next line lands far below the prompt.
+   */
+  clear(id: string): void {
+    const e = this.terms.get(id)
+    if (!e) return
+    e.screen.clear()
+    try {
+      e.pty.clear()
+    } catch {
+      // the pty may have just exited
+    }
+  }
+
   kill(id: string): void {
     const e = this.terms.get(id)
     if (!e) return

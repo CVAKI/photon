@@ -23,6 +23,8 @@ export interface ChatRequest {
   tools?: ToolDef[]
   maxTokens?: number
   temperature?: number
+  /** For small side jobs: ask a thinking model to think briefly, so there is room left for the answer. */
+  lowReasoning?: boolean
   signal?: AbortSignal
   /** Which chat this request belongs to. Only used for usage accounting and budgets; adapters ignore it. */
   sessionId?: string

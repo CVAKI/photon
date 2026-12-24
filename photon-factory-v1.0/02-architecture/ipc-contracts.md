@@ -23,3 +23,15 @@ All channels are namespaced and validated with zod in main. Renderer calls `wind
 | `metrics:summary` | R->M | `{range}` | dashboard data |
 
 See `06-artifacts/src/ipc-channels.ts` for the typed version.
+
+
+## Reach channels (v1.1)
+| Channel | Direction | Payload |
+|---|---|---|
+| `web:state` | main -> renderer | `{ visible, url, loading, controlledByAgent, handoff?: { id, instruction } }` |
+| `web:show` | renderer -> main | `{ visible }` (user returns to the terminal) |
+| `web:stop` | renderer -> main | detach the agent and end the turn |
+| `web:handoff-done` | renderer -> main | `{ id, result: 'done' | 'cannot' }` |
+| `inspector:event` | main -> renderer | console line, network entry, DOM change |
+| `inspector:eval` | renderer -> main | `{ expression }` (user Console; runs in the page only) |
+| `shell:list` | renderer -> main | installed WSL distros and default |

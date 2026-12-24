@@ -1,3 +1,21 @@
+import { resolve } from 'node:path'
+import {
+  changeOf,
+  failureKey,
+  isSmall,
+  reviewRequest,
+  verdictOf,
+  LOOP_NOTE,
+  PROPOSE_NOTE,
+  APPROVED_PREFIX,
+  ASKS_FOR_PLAN,
+  PROPOSE,
+  PROPOSE_DEF,
+  LOOP_ROUNDS,
+  LOOP_TIME_BUDGET_MS,
+  type Change
+} from './loop'
+import { PLAN_NOTE, PLAN_TOOLS, planSteps, type WorkMode } from '../../shared/work-mode'
 import { randomUUID } from 'node:crypto'
 import type { ToolOutcome } from '@shared/agent-tools'
 import { AGENT_LABELS } from '@shared/agents'
@@ -8,7 +26,9 @@ import { ProviderError } from '../gateway/errors'
 import { buildSystemPrompt } from './prompt'
 import { compact, SUMMARY_PROMPT } from '../memory/compactor'
 import { soundsUnsure, WEB_NUDGE } from './unsure'
+import { NUDGE, PLAN_NUDGE } from '../../shared/internal-messages'
 import type { ToolHost } from './tools'
+import { detectChecks, MAX_CHECKS } from './verifier'
 import {
   availableAgents,
   DELEGATE,
@@ -34,7 +54,7 @@ export interface RuntimeDeps {
   /** Session persistence hook (WO-010 stores these). Called for every message added to the history. */
   persist?(sessionId: string, message: ChatMessage): void
   /** Model calls allowed per user message. */
-  maxSteps?: number
+  maxSteps?: number | (() => number)
   /** Longest tool result (characters) handed back to the model. */
   maxResultChars?: number
   maxTokens?: number
@@ -44,6 +64,8 @@ export interface RuntimeDeps {
   learn?(sessionId: string, user: string, answer: string): Promise<string | null> | void
   /** Older turns are summarized once the history is about this many tokens. */
   contextLimit?: number
+  /** WO-017: run the project's tests/lint/typecheck after file edits, before a final answer. Off if omitted. */
+  verify?: boolean
   /** WO-013 Part B: offer the delegate tool (specialist sub-agents). */
   delegation?: boolean
   /** Called after each delegation, for the audit log. */
@@ -53,6 +75,11 @@ export interface RuntimeDeps {
 const ABORT = Symbol('abort')
 
 /** The same command with the same result this many times is going nowhere: tell the model. */
+/** WO-017: at most this many verification rounds per user message, so a stuck project cannot loop forever. */
+const MAX_VERIFY_ROUNDS = 2
+/** WO-017: once a turn has run this long, no further verification is started. */
+const VERIFY_TIME_BUDGET_MS = 4 * 60_000
+
 const REPEAT_HINT_AT = 3
 /** After this many such calls in one turn, stop before more requests are wasted. */
 const REPEAT_STOP_AT = 6
@@ -77,23 +104,25 @@ function errText(e: unknown): string {
  * The agent loop: model call -> tool calls -> results -> repeat, until the model answers without
  * tools, the step budget runs out, the user presses Stop, or something fails.
  */
-const NUDGE =
-  'You stopped without a reply or a tool call. If the task is not finished, continue now with the next tool call. If it is finished, give your final answer.'
 
 export class AgentRuntime {
   private history: ChatMessage[] = []
-  private sessionId = randomUUID()
+  private mode: WorkMode = 'normal'
+  private sessionId: string = randomUUID()
   private active: AbortController | null = null
   /** How often each command gave each result. Kept while a task is unfinished, so "continue" does not reset it. */
   private seen = new Map<string, number>()
   private seq = 0
   private recalled = ''
-  private maxSteps: number
+  private canPropose = false
+  /** A plan was asked for and not written yet: "continue" must stay read only. */
+  private planOpen = false
+  /** Plan mode has read enough: no more tools, write the plan. */
+  private wrapUp = false
   private maxResultChars: number
   private maxTokens: number
 
   constructor(private d: RuntimeDeps) {
-    this.maxSteps = d.maxSteps ?? 25
     this.maxResultChars = d.maxResultChars ?? 12_000
     this.maxTokens = d.maxTokens ?? 4096
   }
@@ -121,6 +150,13 @@ export class AgentRuntime {
     this.sessionId = randomUUID()
   }
 
+  /** Continues an earlier chat after a restart. Only its readable messages come back, not its tool calls. */
+  resume(id: string, messages: ChatMessage[]): void {
+    if (this.active || this.history.length > 0) return
+    this.sessionId = id
+    this.history = [...messages]
+  }
+
   /** Halts the turn: the model stream is dropped and the running command gets Ctrl+C. */
   stop(): void {
     if (!this.active) return
@@ -133,7 +169,7 @@ export class AgentRuntime {
     this.d.persist?.(this.sessionId, m)
   }
 
-  async run(text: string): Promise<void> {
+  async run(text: string, mode: WorkMode = 'normal'): Promise<void> {
     const { emit } = this.d
     if (this.active) {
       emit({ type: 'error', message: 'The agent is still working on the previous message.' })
@@ -141,6 +177,15 @@ export class AgentRuntime {
     }
     const ac = new AbortController()
     this.active = ac
+    const approved = text.startsWith(APPROVED_PREFIX)
+    if (mode === 'loop' && !approved && ASKS_FOR_PLAN.test(text)) mode = 'plan'
+    if (mode === 'loop' && this.planOpen && /^\s*(continue|go on|keep going)\W*$/i.test(text))
+      mode = 'plan'
+    this.planOpen = mode === 'plan'
+    this.wrapUp = false
+    this.canPropose = mode === 'loop' && !approved
+    this.mode = mode
+    this.d.tools.setWorkMode?.(mode)
     emit({ type: 'turn_start' })
     let reason: Extract<AgentEvent, { type: 'turn_end' }>['reason'] = 'done'
     const aborted = new Promise<typeof ABORT>((res) =>
@@ -167,12 +212,36 @@ export class AgentRuntime {
       }
       this.add({ role: 'user', content: text })
       let steps = 0
+      // read once per message, so changing the setting does not move the limit mid-task
+      const set = this.d.maxSteps ?? 25
+      const maxSteps = typeof set === 'function' ? set() : set
+      // plan mode: the model tried to act or said nothing, so the next step gets no tools
+      let planNow = false
+      // files the user said no to: no second way in during this message
+      const deniedFiles = new Set<string>()
       let nudges = 0
       let repeats = 0
       let refusal = ''
       let refusalNotice = ''
       let toolCalls = 0
       let delegations = 0
+      // WO-017
+      let filesEdited = false
+      // anything that may have changed something: too late to ask for plan approval
+      let acted = false
+      let proposed: string[] = []
+      let rejectedSome = false
+      // what the spinner says while the model works
+      let phase = 'Thinking'
+      const loop = mode === 'loop'
+      const maxRounds = loop ? LOOP_ROUNDS : MAX_VERIFY_ROUNDS
+      const changes: Change[] = []
+      // loop mode: the last failure that is still open, and what it looked like
+      let openFailure = ''
+      let lastKey = ''
+      let verifyRounds = 0
+      let verifyChecks: Awaited<ReturnType<typeof detectChecks>> | null = null
+      const turnStarted = Date.now()
       // which specialists really ran: shown by the app, so the answer cannot claim more
       const ran = new Set<string>()
       // specialists the user named: the main agent may not do their part before they have run
@@ -184,15 +253,18 @@ export class AgentRuntime {
           reason = 'stopped'
           break
         }
-        if (steps >= this.maxSteps) {
+        if (steps >= maxSteps) {
           emit({
             type: 'notice',
-            text: `Stopped after ${this.maxSteps} steps without finishing. Send a message to let me continue.`
+            text: `Stopped after ${maxSteps} steps without finishing.`,
+            canContinue: true
           })
           reason = 'step_limit'
           break
         }
         steps++
+        this.wrapUp = this.mode === 'plan' && (planNow || steps > 6)
+        emit({ type: 'status', label: phase })
         const step = await this.modelStep(chain, ac.signal, aborted)
         if (!step) {
           reason = 'stopped'
@@ -204,7 +276,8 @@ export class AgentRuntime {
           if (nudges < 1) {
             nudges++
             emit({ type: 'notice', text: 'The model sent an empty reply. Asking it to continue.' })
-            this.add({ role: 'user', content: NUDGE })
+            if (mode === 'plan') planNow = true
+            this.add({ role: 'user', content: mode === 'plan' ? PLAN_NUDGE : NUDGE })
             continue
           }
           emit({
@@ -234,6 +307,139 @@ export class AgentRuntime {
           continue
         }
         if (!step.calls.length) {
+          if (
+            this.d.verify &&
+            filesEdited &&
+            verifyRounds < maxRounds &&
+            Date.now() - turnStarted < (loop ? LOOP_TIME_BUDGET_MS : VERIFY_TIME_BUDGET_MS) &&
+            !ac.signal.aborted
+          ) {
+            filesEdited = false
+            let checkReport = ''
+            let checksOk = true
+            emit({ type: 'status', label: 'Checking' })
+            phase = 'Thinking'
+            if (verifyChecks === null) verifyChecks = await detectChecks(this.d.workspace())
+            if (!verifyChecks.enabled) {
+              // the project turned checks off for itself
+            } else if (!verifyChecks.commands.length) {
+              emit({
+                type: 'notice',
+                text: 'No automated checks (tests, lint, type-check) were found for this project, so the changes could not be verified automatically.'
+              })
+            } else {
+              verifyRounds++
+              const results: {
+                name: string
+                command: string
+                ok: boolean
+                summary: string
+              }[] = []
+              for (const check of verifyChecks.commands.slice(0, MAX_CHECKS)) {
+                if (ac.signal.aborted) break
+                const out = await Promise.race([
+                  this.d.tools.execute('run_command', { command: check.command }),
+                  aborted.then((): ToolOutcome => ({
+                    ok: false,
+                    text: 'Cancelled: the user pressed Stop.'
+                  }))
+                ])
+                const summary = limitResult(out.text, 1200)
+                results.push({ name: check.name, command: check.command, ok: out.ok, summary })
+              }
+              if (results.length) {
+                emit({ type: 'verify', round: verifyRounds, results })
+                const report = results
+                  .map((r) => `${r.ok ? 'PASS' : 'FAIL'} — ${r.name}: ${r.command}\n${r.summary}`)
+                  .join('\n\n')
+                const allOk = results.every((r) => r.ok)
+                checkReport = report
+                checksOk = allOk
+                const key = failureKey(results)
+                const repeated = loop && !allOk && key === lastKey
+                lastKey = key
+                if (loop) openFailure = allOk ? '' : 'a check still fails'
+                const more = verifyRounds < maxRounds && !repeated
+                this.add({
+                  role: 'user',
+                  content:
+                    `[Verification, round ${verifyRounds} of ${maxRounds}]\n${report}\n\n` +
+                    (allOk
+                      ? 'All checks passed. You may give your final answer now, and should say that checks passed.'
+                      : more
+                        ? (loop
+                            ? 'Some checks failed. First say in one line what caused it, then plan again only for that part and fix it. '
+                            : 'Some checks failed. Fix the problem, then finish, or explain in your final answer why you could not fix it. ') +
+                          'Do not claim this is done without saying a check failed.'
+                        : 'Some checks still fail and no verification attempts are left this turn. Your final answer must say which checks failed; do not claim the task is done.')
+                })
+                if (repeated)
+                  emit({
+                    type: 'notice',
+                    text: 'Loop stopped: the same check failed the same way twice.'
+                  })
+                // after a repeat no further round starts, but the model still reports
+                if (repeated) verifyRounds = maxRounds
+                if (!allOk && more) phase = 'Fixing'
+                if (!allOk && (more || repeated)) continue
+              }
+            }
+            if (loop && checksOk && changes.length) {
+              // without checks, the review is what makes this a round
+              if (!checkReport) verifyRounds++
+              if (!isSmall(changes)) {
+                emit({ type: 'status', label: 'Reviewing' })
+                const verdict = await this.review(
+                  chain,
+                  reviewRequest(
+                    rejectedSome
+                      ? `${text}\n(The user rejected some changes on purpose. Their absence is not a problem.)`
+                      : text,
+                    changes,
+                    checkReport
+                  ),
+                  ac.signal,
+                  aborted
+                )
+                if (ac.signal.aborted) {
+                  reason = 'stopped'
+                  break
+                }
+                if (!verdict) {
+                  emit({
+                    type: 'notice',
+                    text: 'The reviewer gave no verdict, so the change was not reviewed.'
+                  })
+                } else if (verdict.ok) {
+                  openFailure = ''
+                  emit({ type: 'notice', text: 'Review passed.' })
+                } else {
+                  openFailure = 'the review found problems'
+                  emit({ type: 'notice', text: `Review failed.\n${verdict.problems}` })
+                  const key = 'review:' + verdict.problems.toLowerCase().replace(/\W+/g, ' ')
+                  const repeated = key === lastKey
+                  lastKey = key
+                  if (verifyRounds < maxRounds && !repeated) {
+                    this.add({
+                      role: 'user',
+                      content: `[Loop review, round ${verifyRounds} of ${maxRounds}]\n${verdict.problems}\n\nFirst say in one line what caused this, then plan again only for that part and fix it. If the reviewer is wrong, say why and do not change anything.`
+                    })
+                    phase = 'Fixing'
+                    continue
+                  }
+                }
+              }
+            }
+          }
+          if (openFailure)
+            emit({
+              type: 'notice',
+              text: `Loop finished without success: ${openFailure}. Undo can restore the files.`
+            })
+          if (mode === 'plan') {
+            const planned = planSteps(step.text)
+            if (planned.length) emit({ type: 'plan', steps: planned })
+          }
           if (ran.size)
             emit({ type: 'notice', text: `Sub-agents that ran: ${[...ran].join(', ')}.` })
           // runs after the turn ends; its result is one line for the chat
@@ -246,6 +452,37 @@ export class AgentRuntime {
         }
         toolCalls += step.calls.length
         for (const call of step.calls) {
+          if (proposed.length) {
+            this.add({
+              role: 'tool',
+              toolCallId: call.id,
+              content: 'Not run: waiting for the user to approve the plan.'
+            })
+            continue
+          }
+          if (call.name === PROPOSE && this.canPropose) {
+            const raw = (call.args as { steps?: unknown } | null)?.steps
+            const list = Array.isArray(raw)
+              ? raw
+                  .map((x) =>
+                    String(x)
+                      .replace(/^\s*(?:\d+[.)]|[-*])\s+/, '')
+                      .trim()
+                  )
+                  .filter(Boolean)
+              : []
+            if (!acted && list.length) proposed = list
+            this.add({
+              role: 'tool',
+              toolCallId: call.id,
+              content: proposed.length
+                ? 'The plan is shown to the user. Stop here.'
+                : acted
+                  ? 'ERROR: You already started making changes. Finish the task.'
+                  : 'ERROR: steps must be a non-empty list of strings.'
+            })
+            continue
+          }
           if (refusal) {
             this.add({
               role: 'tool',
@@ -263,6 +500,12 @@ export class AgentRuntime {
             })
             continue
           }
+          const file = ['write_file', 'edit_file', 'delete_file'].includes(call.name)
+            ? resolve(
+                this.d.workspace(),
+                String((call.args as { path?: unknown } | null)?.path ?? '')
+              ).toLowerCase()
+            : ''
           const delegating = call.name === DELEGATE && this.specialists().length > 0
           emit({
             type: 'tool_start',
@@ -272,20 +515,25 @@ export class AgentRuntime {
           })
           const owner = delegating ? undefined : ownerOf(call.name, waiting)
           // a delegation watches the abort signal itself, so its report survives Stop
-          const out = owner
+          const out = deniedFiles.has(file)
             ? {
                 ok: false,
-                text: `ERROR: Not run. The user gave this part to ${AGENT_LABELS[owner]}. Call delegate with agent "${owner}" and put everything it needs in task. Do not do it yourself.`
+                text: 'ERROR: Not run. The user denied a change to this file. Do not try again. Say what you wanted to change and ask what they want.'
               }
-            : delegating
-              ? await this.delegate(call.args, chain, ac.signal, ++delegations)
-              : await Promise.race([
-                  this.d.tools.execute(call.name, call.args),
-                  aborted.then((): ToolOutcome => ({
-                    ok: false,
-                    text: 'Cancelled: the user pressed Stop.'
-                  }))
-                ])
+            : owner
+              ? {
+                  ok: false,
+                  text: `ERROR: Not run. The user gave this part to ${AGENT_LABELS[owner]}. Call delegate with agent "${owner}" and put everything it needs in task. Do not do it yourself.`
+                }
+              : delegating
+                ? await this.delegate(call.args, chain, ac.signal, ++delegations)
+                : await Promise.race([
+                    this.d.tools.execute(call.name, call.args),
+                    aborted.then((): ToolOutcome => ({
+                      ok: false,
+                      text: 'Cancelled: the user pressed Stop.'
+                    }))
+                  ])
           const agent = delegating ? (out as DelegationResult).agent : undefined
           if (agent) {
             ran.add(AGENT_LABELS[agent])
@@ -304,6 +552,22 @@ export class AgentRuntime {
             }
           }
           emit({ type: 'tool_end', id: call.id, ok: out.ok, output: text })
+          if (!PLAN_TOOLS.includes(call.name)) {
+            acted = true
+            if (mode === 'plan') planNow = true
+          }
+          if (out.applied) rejectedSome = true
+          if (file && (out as ToolOutcome).denied) deniedFiles.add(file)
+          if (out.ok && ['write_file', 'edit_file', 'delete_file'].includes(call.name)) {
+            filesEdited = true
+            changes.push(changeOf(call.name, out.applied ?? call.args))
+            phase = 'Working'
+          } else if (
+            !filesEdited &&
+            ['read_file', 'list_dir', 'search_files'].includes(call.name)
+          ) {
+            if (phase === 'Thinking') phase = 'Planning'
+          }
           this.add({ role: 'tool', toolCallId: call.id, content: text })
           if (out.refused) {
             refusal = out.text
@@ -314,6 +578,15 @@ export class AgentRuntime {
           reason = 'stopped'
           break
         }
+        if (proposed.length) {
+          // kept as text too, so the plan is still readable after a restart
+          this.add({
+            role: 'assistant',
+            content: `Plan, waiting for you to press Run:\n${proposed.map((s, n) => `${n + 1}. ${s}`).join('\n')}`
+          })
+          emit({ type: 'plan', steps: proposed })
+          break
+        }
         // a model may quietly write somewhere else after a refusal, so the app ends the turn itself
         if (refusal) {
           emit({
@@ -321,6 +594,10 @@ export class AgentRuntime {
             text: refusalNotice
               ? `Stopped: ${refusalNotice}`
               : `Stopped: a path was refused and nothing was done there. ${refusal.replace(/^ERROR: /, '').split(' Do not use')[0]} Add the folder under Settings, or send a new message.`
+          })
+          this.add({
+            role: 'assistant',
+            content: 'That was refused, so nothing was run. I will not try it again.'
           })
           reason = 'error'
           break
@@ -343,12 +620,14 @@ export class AgentRuntime {
     } finally {
       this.active = null
       if (reason === 'done') this.seen.clear()
+      this.mode = 'normal'
+      this.d.tools.setWorkMode?.('normal')
       emit({ type: 'turn_end', reason })
     }
   }
 
   private specialists(): ReturnType<typeof availableAgents> {
-    return this.d.delegation ? availableAgents(this.d.tools.names()) : []
+    return this.d.delegation && this.mode !== 'plan' ? availableAgents(this.d.tools.names()) : []
   }
 
   private async delegate(
@@ -425,7 +704,13 @@ export class AgentRuntime {
   } | null> {
     const stepId = `s${++this.seq}`
     const agents = this.specialists()
-    const defs = [...this.d.tools.defs(), ...(agents.length ? [delegateDef(agents)] : [])]
+    const defs = this.wrapUp
+      ? []
+      : [
+          ...this.d.tools.defs(),
+          ...(agents.length ? [delegateDef(agents)] : []),
+          ...(this.canPropose ? [PROPOSE_DEF] : [])
+        ]
     const messages: ChatMessage[] = [
       {
         role: 'system',
@@ -435,6 +720,10 @@ export class AgentRuntime {
           extra: [
             ...(agents.length ? [SUPERVISOR_NOTE] : []),
             ...(this.d.promptExtra?.() ?? []),
+            ...(this.mode === 'plan' ? [PLAN_NOTE] : []),
+            ...(this.wrapUp ? ['Stop reading now. Reply with the numbered plan only.'] : []),
+            ...(this.canPropose ? [PROPOSE_NOTE] : []),
+            ...(this.mode === 'loop' ? [LOOP_NOTE] : []),
             ...(this.recalled ? [this.recalled] : [])
           ]
         })
@@ -468,5 +757,41 @@ export class AgentRuntime {
       }
     }
     return { text, calls }
+  }
+
+  /** A fresh request with no tools and none of the chat: only what the reviewer is given. */
+  private async review(
+    chain: ChainStep[],
+    request: { system: string; user: string },
+    signal: AbortSignal,
+    aborted: Promise<typeof ABORT>
+  ): Promise<ReturnType<typeof verdictOf>> {
+    let out = ''
+    try {
+      const source = this.d.stream(chain, {
+        messages: [
+          { role: 'system', content: request.system },
+          { role: 'user', content: request.user }
+        ],
+        tools: [],
+        maxTokens: this.maxTokens,
+        signal
+      })
+      const it = source[Symbol.asyncIterator]()
+      for (;;) {
+        const next = it.next()
+        next.catch(() => undefined)
+        const r = await Promise.race([next, aborted])
+        if (r === ABORT) {
+          void it.return?.()
+          return null
+        }
+        if (r.done) break
+        if (r.value.type === 'text') out += r.value.text
+      }
+    } catch {
+      return null
+    }
+    return verdictOf(out)
   }
 }

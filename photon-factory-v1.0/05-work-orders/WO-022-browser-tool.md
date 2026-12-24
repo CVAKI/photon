@@ -4,7 +4,7 @@
 - **Depends on:** WO-007, WO-013
 - **Requirements:** FR-UP-7
 - **Estimate:** 3 days
-- **Status:** [ ] todo
+- **Status:** [ ] todo (superseded by WO-029, WO-030, WO-031 for the visible browser; see ROADMAP)
 
 ## Objective
 The agent can open, test and see the web apps it builds.

@@ -5,6 +5,7 @@ export type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 /** [what it did once, singular noun, plural noun] */
 const WORDS: Record<string, [string, string, string]> = {
   run_command: ['Ran', 'command', 'commands'],
+  run_linux: ['Ran', 'Linux command', 'Linux commands'],
   read_file: ['Read', 'file', 'files'],
   write_file: ['Wrote', 'file', 'files'],
   edit_file: ['Edited', 'file', 'files'],
@@ -52,7 +53,8 @@ export function preview(args: string): string {
     const a: unknown = JSON.parse(args)
     if (!a || typeof a !== 'object') return ''
     const o = a as Record<string, unknown>
-    const v = o['agent'] ?? o['command'] ?? o['path'] ?? o['url'] ?? o['query'] ?? o['name'] ?? o['tool']
+    const v =
+      o['agent'] ?? o['command'] ?? o['path'] ?? o['url'] ?? o['query'] ?? o['name'] ?? o['tool']
     if (typeof v !== 'string') return ''
     const one = v.split('\n')[0]!.trim()
     // long paths: keep the end, it is the part that tells files apart

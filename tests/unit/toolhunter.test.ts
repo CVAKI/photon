@@ -625,7 +625,7 @@ describe('tools panel actions', () => {
     expect(again.list().map((t) => t.name)).toEqual(['heic-convert'])
   })
 
-  it('the GitHub token is stored encrypted, never in clear', () => {
+  it('the GitHub token is stored encrypted, never in clear', async () => {
     const r = rig()
     const h = new ToolHunter({
       toolsDir: join(r.dir, 'tools'),
@@ -634,17 +634,17 @@ describe('tools panel actions', () => {
       approve: async () => true,
       source: deps({}),
       secrets: {
-        available: () => true,
-        encrypt: (p) => `enc:${Buffer.from(p).toString('base64')}`,
-        decrypt: (e) => Buffer.from(e.slice(4), 'base64').toString()
+        available: async () => true,
+        encrypt: async (p) => `enc:${Buffer.from(p).toString('base64')}`,
+        decrypt: async (e) => Buffer.from(e.slice(4), 'base64').toString()
       }
     })
-    expect(h.setGithubToken('ghp_secret123')).toEqual({ ok: true })
+    expect(await h.setGithubToken('ghp_secret123')).toEqual({ ok: true })
     expect(h.state().githubToken).toBe(true)
     expect(JSON.stringify(r.reg.list())).not.toContain('ghp_secret123')
     expect(r.reg.githubTokenEnc()).toBeDefined()
     expect(r.reg.githubTokenEnc()).not.toContain('ghp_secret123')
-    expect(h.setGithubToken(null)).toEqual({ ok: true })
+    expect(await h.setGithubToken(null)).toEqual({ ok: true })
     expect(h.state().githubToken).toBe(false)
   })
 })

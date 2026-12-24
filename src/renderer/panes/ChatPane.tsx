@@ -1,3 +1,4 @@
+import { PlanCard } from '../components/PlanCard'
 import { Notice } from '../components/Notice'
 import { MarkdownView } from '../components/MarkdownView'
 import { useEffect, useRef, useState } from 'react'
@@ -11,6 +12,8 @@ import { groupTools } from '../toolSummary'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { registerFocus } from '../focus'
 import { PanelHead } from '../components/PanelHead'
+import { Checkpoints } from '../components/Checkpoints'
+import { VerifyCard } from '../components/VerifyCard'
 import { useWorkspace } from '../store/workspace'
 import { CopyButton } from '../components/CopyButton'
 import { Icon } from '../components/icons'
@@ -19,10 +22,11 @@ import { chatToText } from '../transcript'
 import { LogoSpinner } from '../components/LogoSpinner'
 
 export function ChatPane(): React.JSX.Element {
-  const { items, busy, send, stop, clear } = useChat()
+  const { items, busy, status, send, stop, clear } = useChat()
   const { info, load } = useWorkspace()
   const root = info?.root
   const mode = useSafety((s) => s.mode)
+  const reviewOn = useSafety((s) => s.reviewEdits)
   const loadSafety = useSafety((s) => s.load)
   useEffect(() => {
     void loadSafety()
@@ -84,6 +88,17 @@ export function ChatPane(): React.JSX.Element {
             Auto mode
           </button>
         )}
+        {reviewOn && (
+          <button
+            type="button"
+            className="auto-badge"
+            title="Every file edit and command waits for you. Click to change."
+            onClick={() => useUi.getState().setNav('settings')}
+          >
+            Review on
+          </button>
+        )}
+        <Checkpoints busy={busy} />
         {items.length > 0 && (
           <CopyButton
             icon
@@ -134,7 +149,23 @@ export function ChatPane(): React.JSX.Element {
                 )
               case 'notice':
                 if (i.tone === 'error') return <ErrorCard key={i.id} text={i.text} />
+                if (i.canContinue)
+                  return (
+                    <div key={i.id} className="step-card">
+                      <span>{i.text}</span>
+                      {/* only the newest stop can be continued */}
+                      {!busy && i.id === [...items].reverse().find((x) => x.kind !== 'notice' || x.canContinue)?.id && (
+                        <button type="button" className="btn sm" onClick={() => send('continue')}>
+                          Continue
+                        </button>
+                      )}
+                    </div>
+                  )
                 return <Notice key={i.id} text={i.text} />
+              case 'plan':
+                return <PlanCard key={i.id} item={i} />
+              case 'verify':
+                return <VerifyCard key={i.id} item={i} />
               case 'approval':
                 return <ApprovalCard key={i.id} item={i} />
               default:
@@ -144,7 +175,7 @@ export function ChatPane(): React.JSX.Element {
           {thinking && (
             <div className="thinking">
               <LogoSpinner size={18} />
-              <span className="shimmer">Thinking…</span>
+              <span className="shimmer">{status}…</span>
             </div>
           )}
           <div ref={bottom} />

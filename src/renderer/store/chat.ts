@@ -1,3 +1,6 @@
+import { planPrompt } from '@shared/work-mode'
+import type { Hunk } from '@shared/hunks'
+import { restoredItems } from '../restore'
 import { create } from 'zustand'
 import type { AgentToolCall, KeyName } from '@shared/agent-tools'
 import type { AgentEvent } from '@shared/agent-events'
@@ -19,7 +22,14 @@ export type ChatItem =
       startedAt?: number
       endedAt?: number
     }
-  | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
+  | { kind: 'plan'; id: string; steps: string[]; done?: boolean }
+  | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error'; canContinue?: boolean }
+  | {
+      kind: 'verify'
+      id: string
+      round: number
+      results: { name: string; command: string; ok: boolean; summary: string }[]
+    }
   | {
       kind: 'approval'
       id: string
@@ -29,6 +39,8 @@ export type ChatItem =
       action: string
       reason: string
       category: string
+      diff?: string
+      hunks?: Hunk[]
       canAlways: boolean
       decision?: 'approve' | 'deny' | 'always' | 'stopped'
     }
@@ -36,13 +48,16 @@ export type ChatItem =
 interface ChatState {
   items: ChatItem[]
   busy: boolean
+  /** What the agent is doing now (Thinking, Planning, Checking…). */
+  status: string
   send: (text: string) => void
+  runPlan: (id: string, steps: string[]) => void
   stop: () => void
   /** Starts a new conversation. */
   clear: () => void
   /** Listens to the agent from the start (App calls this once), so nothing is missed while another panel is open. */
   init: () => void
-  decide: (id: string, decision: 'approve' | 'deny' | 'always') => void
+  decide: (id: string, decision: 'approve' | 'deny' | 'always', accepted?: number[]) => void
 }
 
 let uid = 0
@@ -148,7 +163,10 @@ export const useChat = create<ChatState>((set, get) => {
   const onEvent = (e: AgentEvent): void => {
     switch (e.type) {
       case 'turn_start':
-        set({ busy: true })
+        set({ busy: true, status: 'Thinking' })
+        break
+      case 'status':
+        set({ status: e.label })
         break
       case 'text': {
         const id = 'a-' + e.stepId
@@ -190,7 +208,25 @@ export const useChat = create<ChatState>((set, get) => {
       case 'notice':
         // saved every turn, so it says nothing: only show memory lines that have news
         if (e.text === 'Memory chat summary updated') break
-        notice(e.text)
+        if (e.canContinue)
+          add({ kind: 'notice', id: nextId(), text: e.text, tone: 'info', canContinue: true })
+        else notice(e.text)
+        break
+      case 'plan':
+        add({ kind: 'plan', id: nextId(), steps: e.steps })
+        break
+      case 'verify':
+        set((s) => ({
+          items: [
+            ...s.items.map((i) => (i.kind === 'assistant' ? { ...i, streaming: false } : i)),
+            {
+              kind: 'verify',
+              id: 'v-' + e.round + '-' + s.items.length,
+              round: e.round,
+              results: e.results
+            }
+          ]
+        }))
         break
       case 'approval_request':
         set((s) => ({
@@ -204,6 +240,8 @@ export const useChat = create<ChatState>((set, get) => {
               action: e.action,
               reason: e.reason,
               category: e.category,
+              ...(e.diff ? { diff: e.diff } : {}),
+              ...(e.hunks ? { hunks: e.hunks } : {}),
               canAlways: e.canAlways
             }
           ]
@@ -235,11 +273,31 @@ export const useChat = create<ChatState>((set, get) => {
   return {
     items: [],
     busy: false,
+    status: 'Thinking',
+    runPlan: (id, steps) => {
+      if (get().busy || !steps.length) return
+      patch(id, { steps, done: true })
+      get().send(planPrompt(steps))
+    },
     init: () => {
       const api = window.photon?.agent
       if (!api || subscribed) return
       subscribed = true
       api.onEvent(onEvent)
+      void api.restore?.()?.then((msgs) => {
+        if (!msgs?.length || get().items.length > 0) return
+        set({
+          items: [
+            ...restoredItems(msgs, nextId),
+            {
+              kind: 'notice',
+              id: nextId(),
+              text: 'Restored your last chat. Press New chat to start fresh.',
+              tone: 'info'
+            }
+          ]
+        })
+      })
     },
     send: (text) => {
       if (!text.trim()) return
@@ -280,11 +338,11 @@ export const useChat = create<ChatState>((set, get) => {
       window.photon?.agent.reset()
       set({ items: [], busy: false })
     },
-    decide: (id, decision) => {
+    decide: (id, decision, accepted) => {
       const item = get().items.find((i) => i.id === id)
       if (item?.kind !== 'approval' || item.decision) return
       patch(id, { decision })
-      void window.photon?.safety.decide(item.requestId, decision)
+      void window.photon?.safety.decide(item.requestId, decision, ...(accepted ? [accepted] : []))
     }
   }
 })

@@ -1,0 +1,40 @@
+{
+  "policy": "web-policy",
+  "version": 1,
+  "schemes": [
+    "https",
+    "http-loopback"
+  ],
+  "blockSchemes": [
+    "file",
+    "chrome",
+    "devtools",
+    "about",
+    "data",
+    "javascript",
+    "ftp"
+  ],
+  "blockHosts": [
+    "localhost-except-preview",
+    "169.254.0.0/16",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "fe80::/10"
+  ],
+  "newDomain": "ask-once",
+  "downloads": "quarantine-and-ask",
+  "permissions": "deny",
+  "popups": "same-view",
+  "handoffTimeoutMinutes": 10,
+  "evalResultMaxChars": 8000,
+  "networkBodyMaxChars": 4000,
+  "maskPatterns": [
+    "authorization",
+    "password",
+    "token",
+    "secret",
+    "api[_-]?key",
+    "sk-[A-Za-z0-9]{20,}"
+  ]
+}

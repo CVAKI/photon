@@ -28,6 +28,11 @@ export function ToolCard({ item }: { item: ToolItem }): React.JSX.Element {
         </span>
         {item.agent && <span className="agent-tag">{AGENT_LABELS[item.agent]}</span>}
         <span className="tool-name">{rowLabel(item.name)}</span>
+        {(item.name === 'run_linux' || item.name === 'run_command') && (
+          <span className={'shell-chip ' + (item.name === 'run_linux' ? 'linux' : 'ps')}>
+            {item.name === 'run_linux' ? '🐧 Linux' : '>_ PowerShell'}
+          </span>
+        )}
         {hint && <code className="tool-hint">{hint}</code>}
         <span className="tool-time">{running ? `running ${time}` : time}</span>
         <span className="chev" aria-hidden="true" />
