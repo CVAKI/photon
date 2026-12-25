@@ -106,7 +106,11 @@ export class SafetyService {
   private save(): void {
     mkdirSync(dirname(this.d.settingsFile), { recursive: true })
     const tmp = `${this.d.settingsFile}.tmp`
-    writeFileSync(tmp, JSON.stringify({ mode: this.modeNow, reviewEdits: this.review, maxSteps: this.steps }), 'utf8')
+    writeFileSync(
+      tmp,
+      JSON.stringify({ mode: this.modeNow, reviewEdits: this.review, maxSteps: this.steps }),
+      'utf8'
+    )
     renameSync(tmp, this.d.settingsFile)
   }
 
@@ -126,6 +130,21 @@ export class SafetyService {
       decision: 'safe',
       detail: '',
       ok: true
+    })
+  }
+
+  /** Web view calls ask in their own dialogs; this only writes them down. */
+  web(tool: string, args: unknown, ok: boolean): void {
+    this.d.audit.record({
+      at: Date.now(),
+      tool,
+      action: `${tool} ${JSON.stringify(args)}`,
+      tier: 'safe',
+      category: 'web',
+      mode: this.modeNow,
+      decision: 'safe',
+      detail: '',
+      ok
     })
   }
 

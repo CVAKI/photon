@@ -1,3 +1,4 @@
+import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 
 const PRIVATE =
@@ -24,4 +25,22 @@ export function urlProblem(raw: string, preview = ''): string | null {
   if (local || v6 || (isIP(host) === 4 && PRIVATE.test(host)))
     return 'Addresses on this PC or the local network are refused.'
   return null
+}
+
+type Lookup = (host: string) => Promise<{ address: string; family: number }[]>
+
+/** True when a public-looking name points at this PC or the local network, or does not resolve. */
+export async function resolvesPrivate(
+  raw: string,
+  find: Lookup = (h) => lookup(h, { all: true })
+): Promise<boolean> {
+  const host = new URL(raw).hostname.replace(/^\[|\]$/g, '')
+  if (isIP(host)) return false // literal addresses are checked by urlProblem
+  try {
+    return (await find(host)).some(
+      (a) => !!urlProblem(`https://${a.family === 6 ? `[${a.address}]` : a.address}`)
+    )
+  } catch {
+    return true
+  }
 }

@@ -341,7 +341,9 @@ app.whenReady().then(() => {
   void mcp.load()
   app.on('before-quit', () => void mcp.close())
   // the page itself is refused clipboard access, so copy and paste go through here, for our window only
-  ipcMain.handle(IPC.clipboardRead, (e) => (e.sender === win?.webContents ? clipboard.readText() : ''))
+  ipcMain.handle(IPC.clipboardRead, (e) =>
+    e.sender === win?.webContents ? clipboard.readText() : ''
+  )
   ipcMain.handle(IPC.clipboardWrite, (e, text: unknown) => {
     if (e.sender === win?.webContents && typeof text === 'string') clipboard.writeText(text)
   })
@@ -434,7 +436,10 @@ app.whenReady().then(() => {
   registerAgentIpc(
     runtime,
     () => win?.webContents ?? null,
-    () => memory.startFresh(),
+    () => {
+      memory.startFresh()
+      agentView.close()
+    },
     (raw) => runUserTool(raw, agentTerminal, safety, () => workspace.root())
   )
   ipcMain.handle(IPC.agentRestore, (e) => {

@@ -312,7 +312,7 @@ export interface ToolHost {
 
 /** What the registry needs from the safety service. */
 export type SafetyGate = Pick<SafetyService, 'gate' | 'finish' | 'stopPending' | 'resetSession'> &
-  Partial<Pick<SafetyService, 'reviewEdits'>>
+  Partial<Pick<SafetyService, 'reviewEdits' | 'web'>>
 
 /** Review mode asks before each of these. delete_file and installs already ask in their own dialog. */
 const REVIEWED = ['write_file', 'edit_file', 'run_command', 'run_linux', 'send_keys']
@@ -320,7 +320,8 @@ const REVIEWED = ['write_file', 'edit_file', 'run_command', 'run_linux', 'send_k
 const MAP_SPECS: ToolSpec[] = [
   {
     name: 'find_symbol',
-    description: 'Where a function, class or type is defined, with that line of source (usable as oldText in edit_file). Use this before reading files.',
+    description:
+      'Where a function, class or type is defined, with that line of source (usable as oldText in edit_file). Use this before reading files.',
     schema: z.object({ name: z.string().min(1).max(200) })
   },
   {
@@ -449,9 +450,12 @@ export class ToolRegistry implements ToolHost {
     if (parsed.success && this.view && VIEW_SPECS.some((s) => s.name === name)) {
       if (this.mode === 'plan') return { ok: false, text: 'ERROR: Not run. Plan mode only reads.' }
       try {
-        const a = parsed.data as { url: string; ref: number; text: string; up: boolean }
-        return { ok: true, text: await this.view.call(name, a) }
+        const a = parsed.data as Parameters<AgentWebView['call']>[1]
+        const text = await this.view.call(name, a)
+        this.safety?.web?.(name, parsed.data, true)
+        return { ok: true, text }
       } catch (e) {
+        this.safety?.web?.(name, parsed.data, false)
         return { ok: false, text: `ERROR: ${(e as Error).message}` }
       }
     }

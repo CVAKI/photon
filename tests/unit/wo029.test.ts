@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { urlProblem } from '../../src/main/web/url-policy'
+import { resolvesPrivate, urlProblem } from '../../src/main/web/url-policy'
 import { PreviewServer, previewPath } from '../../src/main/web/preview-server'
 
 it('refuses files, other schemes and private addresses', () => {
@@ -43,4 +43,10 @@ it('finds the file whatever form the model gives the path in', () => {
   expect(() => previewPath('missing.html', root)).toThrow('No such file')
   expect(() => previewPath('../page.html', root)).toThrow('No such file')
   rmSync(root, { recursive: true, force: true })
+})
+
+it('refuses names that point at the local network', async () => {
+  const to = (address: string) => async () => [{ address, family: 4 }]
+  expect(await resolvesPrivate('https://a.example', to('192.168.1.5'))).toBe(true)
+  expect(await resolvesPrivate('https://a.example', to('93.184.216.34'))).toBe(false)
 })
