@@ -443,8 +443,11 @@ app.whenReady().then(() => {
     (raw) => runUserTool(raw, agentTerminal, safety, () => workspace.root())
   )
   ipcMain.handle(IPC.agentRestore, (e) => {
-    if (e.sender !== win?.webContents || runtime.running || runtime.messages.length > 0) return null
+    if (e.sender !== win?.webContents) return null
+    // the window reloaded while the app kept running: show the same chat again
+    if (runtime.messages.length > 0) return memory.restorableView(runtime.id)
     const last = memory.restorable()
+    console.log(`restore: ${last ? `${last.messages.length} messages` : 'nothing to restore'}`)
     if (!last) return null
     runtime.resume(last.id, last.messages)
     return memory.restorableView(last.id)

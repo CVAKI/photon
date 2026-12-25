@@ -156,6 +156,10 @@ export class AgentRuntime {
     return this.history
   }
 
+  get id(): string {
+    return this.sessionId
+  }
+
   /** New conversation. Stops a running turn first. */
   reset(): void {
     this.stop()

@@ -285,10 +285,12 @@ export const useChat = create<ChatState>((set, get) => {
       subscribed = true
       api.onEvent(onEvent)
       void api.restore?.()?.then((msgs) => {
-        if (!msgs?.length || get().items.length > 0) return
+        // an early notice must not stop the chat from coming back
+        if (!msgs?.length || get().items.some((i) => i.kind !== 'notice')) return
         set({
           items: [
             ...restoredItems(msgs, nextId),
+            ...get().items,
             {
               kind: 'notice',
               id: nextId(),

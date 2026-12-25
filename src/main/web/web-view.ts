@@ -1,9 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { dialog, WebContentsView, type BrowserWindow } from 'electron'
+import { dialog, WebContentsView, type BrowserWindow, type WebContents } from 'electron'
 import { z } from 'zod'
 import { resolvesPrivate, urlProblem } from './url-policy'
 import { PreviewServer, previewPath } from './preview-server'
+import { Inspector, mask, maskEntries } from './inspector'
 
 const ref = z.number().int().min(1)
 export const VIEW_SPECS = [
@@ -46,6 +47,33 @@ export const VIEW_SPECS = [
     description: 'Save a picture of the page into the workspace.',
     schema: z.object({})
   },
+  {
+    name: 'web_console',
+    description: 'Console messages and script errors of the page.',
+    schema: z.object({ level: z.enum(['log', 'info', 'warning', 'error']).optional() })
+  },
+  {
+    name: 'web_eval',
+    description:
+      'Run a JavaScript expression in the page and return the result. The user approves it.',
+    schema: z.object({ expression: z.string().min(1).max(4000) })
+  },
+  {
+    name: 'web_dom',
+    description: 'Outer HTML and computed styles of the first element matching a CSS selector.',
+    schema: z.object({ selector: z.string().min(1) })
+  },
+  {
+    name: 'web_network',
+    description: 'Requests of the page with status and time.',
+    schema: z.object({ failedOnly: z.boolean().default(false) })
+  },
+  {
+    name: 'web_storage',
+    description: 'Cookies, localStorage and sessionStorage of the page. Secrets are masked.',
+    schema: z.object({})
+  },
+  { name: 'web_perf', description: 'Load timing and error count.', schema: z.object({}) },
   { name: 'web_close', description: 'Close the web view.', schema: z.object({}) }
 ]
 
@@ -59,6 +87,19 @@ const READ = `(() => {
   return document.title + '\\n' + document.body.innerText.slice(0, 6000) + '\\n\\n' + list.join('\\n')
 })()`
 
+/** Resolves when the page has loaded again, or after 5 s. */
+const settle = (wc: WebContents, go: () => void): Promise<void> =>
+  new Promise((done) => {
+    const end = (): void => {
+      clearTimeout(timer)
+      wc.off('did-stop-loading', end)
+      done()
+    }
+    const timer = setTimeout(end, 5000)
+    wc.once('did-stop-loading', end)
+    go()
+  })
+
 export interface WebState {
   open: boolean
   url: string
@@ -69,6 +110,8 @@ export class AgentWebView {
   private preview = new PreviewServer()
   private allowed = new Set<string>()
   private once = '' // host approved for the current page only
+  private evalOk = new Set<string>()
+  private inspector = new Inspector()
   private bounds = { x: 0, y: 0, width: 0, height: 0 }
 
   constructor(
@@ -143,6 +186,7 @@ export class AgentWebView {
       return { action: 'deny' }
     })
     wc.on('did-navigate', () => this.report())
+    this.inspector.attach(wc)
     this.win()?.contentView.addChildView(view)
     view.setBounds(this.bounds)
     this.view = view
@@ -174,14 +218,25 @@ export class AgentWebView {
       if (r === 1) this.once = host
       else this.allowed.add(host)
     }
-    await this.ensure().webContents.loadURL(url)
+    const page = this.ensure().webContents
+    await page.loadURL(url)
     this.report()
     return `Opened ${url}. Use web_read to see it.`
   }
 
   async call(
     name: string,
-    a: { url: string; ref: number; text: string; up: boolean; seconds: number }
+    a: {
+      url: string
+      ref: number
+      text: string
+      up: boolean
+      seconds: number
+      level?: string
+      expression: string
+      selector: string
+      failedOnly: boolean
+    }
   ): Promise<string> {
     if (name === 'web_open') return this.open(a.url)
     if (name === 'web_close') {
@@ -219,17 +274,69 @@ export class AgentWebView {
         await run(`window.scrollBy(0, ${a.up ? -1 : 1} * innerHeight * 0.8)`)
         return 'Scrolled.'
       case 'web_back':
-        wc.navigationHistory.goBack()
+        await settle(wc, () => wc.navigationHistory.goBack())
         return 'Went back.'
+      case 'web_console':
+        return `[untrusted page output]\n${this.inspector.console(a.level)}`
+      case 'web_network':
+        return `[untrusted page output]\n${this.inspector.network(a.failedOnly)}`
+      case 'web_eval': {
+        const site = new URL(wc.getURL()).origin
+        if (!this.evalOk.has(site)) {
+          const r = await this.ask(`Let the agent run this on ${site}?`, a.expression, [
+            'Run once',
+            'Allow on this site until New chat'
+          ])
+          if (!r) throw new Error('The user did not allow the script.')
+          if (r === 2) this.evalOk.add(site)
+        }
+        const out = await run(
+          `(async () => { const v = await (0, eval)(${JSON.stringify(a.expression)}); return typeof v === 'string' ? v : String(JSON.stringify(v)) })()`
+        )
+        const passwords = (await run(
+          `[...document.querySelectorAll('input[type=password]')].map(e => e.value)`
+        )) as unknown as string[]
+        return `[untrusted page output]\n${mask(out, passwords).slice(0, 6000)}`
+      }
+      case 'web_dom': {
+        const html =
+          await run(`(() => { const e = document.querySelector(${JSON.stringify(a.selector)})
+          if (!e) return 'Nothing matches.'
+          const c = e.cloneNode(true)
+          ;[c, ...c.querySelectorAll('input[type=password]')].forEach(i => i.type === 'password' && i.removeAttribute('value'))
+          const s = getComputedStyle(e)
+          return c.outerHTML.slice(0, 4000) + '\\n' + ['display','visibility','position','width','height','color','background-color','font-size','margin','padding']
+            .map(k => k + ': ' + s.getPropertyValue(k)).join('; ') })()`)
+        return `[untrusted page output]\n${mask(html)}`
+      }
+      case 'web_storage': {
+        const stores = (await run(
+          `({ local: { ...localStorage }, session: { ...sessionStorage } })`
+        )) as unknown as Record<'local' | 'session', Record<string, string>>
+        const cookies = await wc.session.cookies.get({ url: wc.getURL() })
+        return `[untrusted page output]\n${mask(
+          JSON.stringify({
+            cookies: cookies.map((c) => c.name),
+            localStorage: maskEntries(stores.local),
+            sessionStorage: maskEntries(stores.session)
+          })
+        ).slice(0, 6000)}`
+      }
+      case 'web_perf': {
+        const t = await run(
+          `JSON.stringify((({ domContentLoadedEventEnd, loadEventEnd, transferSize }) => ({ domReadyMs: Math.round(domContentLoadedEventEnd), loadMs: Math.round(loadEventEnd), bytes: transferSize }))(performance.getEntriesByType('navigation')[0]))`
+        )
+        return `${t} errors: ${this.inspector.errors()}`
+      }
       case 'web_forward':
-        wc.navigationHistory.goForward()
+        await settle(wc, () => wc.navigationHistory.goForward())
         return 'Went forward.'
       case 'web_wait':
         await new Promise((done) => setTimeout(done, a.seconds * 1000))
         return `Waited ${a.seconds}s.`
       case 'web_reload':
-        wc.reload()
-        return 'Reloading.'
+        await settle(wc, () => wc.reload())
+        return 'Reloaded.'
       default: {
         const dir = join(this.workspace(), '.photon', 'screenshots')
         await mkdir(dir, { recursive: true })
@@ -248,6 +355,8 @@ export class AgentWebView {
       this.view = undefined
     }
     this.preview.stop()
+    this.evalOk.clear()
+    this.inspector = new Inspector()
     this.report()
   }
 }
