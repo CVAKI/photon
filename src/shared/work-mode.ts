@@ -18,7 +18,6 @@ export const PLAN_NOTE =
   'PLAN MODE. Do not change anything and do not run commands; you only have tools that read. Look at what you need, then answer with a short numbered list of the steps you would take, one step per line, starting at column one. Do not say any step is done.'
 
 /** The top-level numbered lines of a plan, each with the indented lines under it. */
-// wo-21 test
 export function planSteps(text: string): string[] {
   const steps: string[] = []
   let open = false
