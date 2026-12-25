@@ -1,7 +1,7 @@
 {
   "name": "photon",
   "productName": "Phot(γ)n",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Terminal + agent desktop app",
   "main": "out/main/index.js",
   "private": true,
