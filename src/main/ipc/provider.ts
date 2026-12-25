@@ -1,3 +1,4 @@
+import type { Router } from '../gateway/router'
 import type { ProviderId } from '@shared/providers'
 import { app, ipcMain, safeStorage, type WebContents } from 'electron'
 import { join } from 'node:path'
@@ -69,7 +70,8 @@ const bad = (): ProviderResult => ({ ok: false, error: 'invalid arguments' })
 
 export function registerProviderIpc(
   { service, gateway }: ProviderBundle,
-  getWebContents: () => WebContents | null
+  getWebContents: () => WebContents | null,
+  router: Router
 ): void {
   const trusted = (s: WebContents): boolean => s === getWebContents()
   const denied = (): ProviderResult => ({ ok: false, error: 'untrusted sender' })
@@ -117,6 +119,11 @@ export function registerProviderIpc(
     if (!p.success) return bad()
     await service.setChain(p.data.chain)
     return { ok: true }
+  })
+  ipcMain.handle(IPC.providerGetRoles, (e) => (trusted(e.sender) ? router.get() : undefined))
+  ipcMain.handle(IPC.providerSetRoles, (e, raw) => {
+    if (!trusted(e.sender)) throw new Error('untrusted sender')
+    return router.set(raw)
   })
   ipcMain.handle(IPC.providerDeleteKey, (e, raw) => {
     if (!trusted(e.sender)) return denied()

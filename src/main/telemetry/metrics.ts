@@ -26,6 +26,9 @@ export interface UsageInput {
   model: string
   inputTokens: number
   outputTokens: number
+  role?: string
+  cachedTokens?: number
+  cacheWriteTokens?: number
   latencyMs: number
   ok: boolean
   errorKind?: string
@@ -84,7 +87,10 @@ export class Telemetry {
     )
     for (const [col, type] of [
       ['session_id', 'TEXT'],
-      ['error_kind', 'TEXT']
+      ['error_kind', 'TEXT'],
+      ['role', 'TEXT'],
+      ['cached_tokens', 'INTEGER'],
+      ['saved_usd', 'REAL']
     ] as const)
       if (!have.has(col)) this.db.exec(`ALTER TABLE usage ADD COLUMN ${col} ${type}`)
     this.db.exec(
@@ -105,12 +111,23 @@ export class Telemetry {
   record(u: UsageInput): void {
     try {
       const cost = u.ok
+        ? costOf(
+            this.prices(),
+            u.provider,
+            u.model,
+            u.inputTokens,
+            u.outputTokens,
+            u.cachedTokens,
+            u.cacheWriteTokens
+          )
+        : 0
+      const uncached = u.ok
         ? costOf(this.prices(), u.provider, u.model, u.inputTokens, u.outputTokens)
         : 0
       this.db
         .prepare(
-          `INSERT INTO usage (key_id, provider, model, input_tokens, output_tokens, cost_usd, latency_ms, ok, at, session_id, error_kind)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO usage (key_id, provider, model, input_tokens, output_tokens, cost_usd, latency_ms, ok, at, session_id, error_kind, role, cached_tokens, saved_usd)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           u.keyId,
@@ -123,7 +140,10 @@ export class Telemetry {
           u.ok ? 1 : 0,
           u.at ?? this.now(),
           u.sessionId ?? null,
-          u.errorKind ?? null
+          u.errorKind ?? null,
+          u.role ?? null,
+          u.cachedTokens ?? 0,
+          cost === null || uncached === null ? 0 : uncached - cost
         )
       if (++this.writes % 500 === 0) this.prune()
       this.opts.onChange?.()
@@ -397,10 +417,16 @@ export class Telemetry {
       from
     )
 
+    const byRole = this.rows(
+      `SELECT COALESCE(role, 'other') || ': ' || model AS id, provider, ${agg} FROM usage WHERE at >= ? GROUP BY role, provider, model ORDER BY n DESC LIMIT 30`,
+      from
+    )
+
     const t = this.db
       .prepare(
         `SELECT ${agg}, SUM(CASE WHEN ok = 1 AND cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced,
-                SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS good
+                SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS good,
+                SUM(cached_tokens) AS cached, SUM(saved_usd) AS saved
          FROM usage WHERE at >= ?`
       )
       .get(from)
@@ -471,8 +497,11 @@ export class Telemetry {
         costUsd: Number(t?.['cost'] ?? 0),
         avgLatencyMs: Math.round(Number(t?.['lat'] ?? 0)),
         p95LatencyMs: p95,
-        unpriced: Number(t?.['unpriced'] ?? 0)
+        unpriced: Number(t?.['unpriced'] ?? 0),
+        cachedTokens: Number(t?.['cached'] ?? 0),
+        savedUsd: Number(t?.['saved'] ?? 0)
       },
+      byRole,
       byProvider,
       byModel,
       byKey,

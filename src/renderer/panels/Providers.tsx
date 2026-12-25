@@ -1,3 +1,4 @@
+import { ModelRoles } from '../components/ModelRoles'
 import { useEffect, useMemo, useState } from 'react'
 import {
   PROVIDER_IDS,
@@ -500,6 +501,7 @@ export function Providers(): React.JSX.Element {
                 </button>
               </div>
               <FallbackChain />
+              <ModelRoles />
               {probe && (
                 <pre className={'prov-note prov-probe ' + (probe.passed ? 'ok' : 'err')}>
                   {(probe.passed ? 'Tool calling works.\n' : 'Tool calling check failed.\n') +

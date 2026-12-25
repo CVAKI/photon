@@ -25,7 +25,8 @@ describe('price table', () => {
     })
     expect(priceFor(DEFAULT_PRICES, 'openrouter', 'anthropic/claude-fable-5-2')).toEqual({
       input: 8,
-      output: 40
+      output: 40,
+      cachedInput: 0.2
     })
     expect(costOf(DEFAULT_PRICES, 'anthropic', 'claude-opus-5-5', 1_000_000, 1_000_000)).toBe(24)
   })

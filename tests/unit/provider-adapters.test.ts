@@ -283,7 +283,9 @@ describe('request shapes', () => {
     expect(r.path).toBe('/v1/messages')
     expect(r.headers['x-api-key']).toBe(GOOD_KEY)
     expect(r.headers['anthropic-version']).toBe('2023-06-01')
-    expect(r.body.system).toBe('You are Photon.')
+    expect(r.body.system).toEqual([
+      { type: 'text', text: 'You are Photon.', cache_control: { type: 'ephemeral' } }
+    ])
     expect(r.body.max_tokens).toBe(8192)
     expect(r.body.temperature).toBeUndefined()
     expect(r.body.tools[0]).toEqual({

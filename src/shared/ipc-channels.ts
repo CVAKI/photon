@@ -47,6 +47,9 @@ export const IPC = {
   checkpointList: 'checkpoint:list',
   checkpointPlan: 'checkpoint:plan',
   checkpointRestore: 'checkpoint:restore',
+  // WO-020: model roles
+  providerGetRoles: 'provider:get-roles',
+  providerSetRoles: 'provider:set-roles',
   // WO-019: MCP
   mcpList: 'mcp:list',
   mcpAdd: 'mcp:add',

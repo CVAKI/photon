@@ -165,6 +165,13 @@ export class AnthropicAdapter implements ProviderAdapter {
       }))
     }
     if (req.temperature !== undefined) body['temperature'] = req.temperature
+    // WO-020: cache the agent loop. One marker after tools + system, one that follows the conversation.
+    // One-off side jobs have no tools and are not cached: a cache write costs more than plain input.
+    if (req.tools?.length) {
+      const marker = { type: 'ephemeral' }
+      body['cache_control'] = marker
+      if (system) body['system'] = [{ type: 'text', text: system, cache_control: marker }]
+    }
 
     const { res, release } = await openResponse(
       `${this.baseUrl}/messages`,
@@ -181,6 +188,8 @@ export class AnthropicAdapter implements ProviderAdapter {
     const tools = new Map<number, { id: string; name: string; json: string }>()
     let inputTokens = 0
     let outputTokens = 0
+    let cachedTokens = 0
+    let cacheWriteTokens = 0
 
     for await (const ev of sseEvents(res.body)) {
       let d: Record<string, unknown>
@@ -197,6 +206,8 @@ export class AnthropicAdapter implements ProviderAdapter {
             (u?.['cache_creation_input_tokens'] ?? 0) +
             (u?.['cache_read_input_tokens'] ?? 0)
           outputTokens = u?.['output_tokens'] ?? 0
+          cachedTokens = u?.['cache_read_input_tokens'] ?? 0
+          cacheWriteTokens = u?.['cache_creation_input_tokens'] ?? 0
           break
         }
         case 'content_block_start': {
@@ -240,7 +251,13 @@ export class AnthropicAdapter implements ProviderAdapter {
           break // ping, message_stop, thinking, unknown future events
       }
     }
-    yield { type: 'usage', inputTokens, outputTokens }
+    yield {
+      type: 'usage',
+      inputTokens,
+      outputTokens,
+      ...(cachedTokens ? { cachedTokens } : {}),
+      ...(cacheWriteTokens ? { cacheWriteTokens } : {})
+    }
     yield { type: 'end' }
   }
 }

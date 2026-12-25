@@ -59,7 +59,11 @@ export interface UsageSummary {
     p95LatencyMs: number
     /** successful requests whose model has no price in the table (their cost counts as 0) */
     unpriced: number
+    cachedTokens: number
+    /** what caching saved (writes cost extra, so it can be negative) */
+    savedUsd: number
   }
+  byRole: UsageRow[]
   byProvider: UsageRow[]
   byModel: UsageRow[]
   byKey: UsageRow[]
@@ -93,6 +97,8 @@ export const PriceEntrySchema = z.object({
   /** USD per 1 million tokens */
   input: z.number().min(0).max(100_000),
   output: z.number().min(0).max(100_000),
+  /** USD per 1M tokens read from the provider's cache */
+  cachedInput: z.number().min(0).max(100_000).optional(),
   /** Optional: only for this provider */
   provider: z.string().trim().min(1).max(40).optional()
 })

@@ -28,12 +28,21 @@ export interface ChatRequest {
   signal?: AbortSignal
   /** Which chat this request belongs to. Only used for usage accounting and budgets; adapters ignore it. */
   sessionId?: string
+  /** WO-020: the job this call does. Only used for the usage log. */
+  role?: string
 }
 
 export type StreamChunk =
   | { type: 'text'; text: string }
   | { type: 'tool_call'; id: string; name: string; args: unknown }
-  | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | {
+      type: 'usage'
+      /** All input tokens, cached ones included. */
+      inputTokens: number
+      outputTokens: number
+      cachedTokens?: number
+      cacheWriteTokens?: number
+    }
   | { type: 'end' }
 
 export interface ProviderAdapter {

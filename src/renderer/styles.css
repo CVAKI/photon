@@ -2940,3 +2940,27 @@ li.tool-row {
   overflow: auto;
   white-space: pre-wrap;
 }
+
+/* WO-020: model roles */
+.role-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.role-row > span {
+  flex: 1 1 220px;
+}
+.role-row small {
+  opacity: 0.6;
+}
+.role-row select,
+.role-row input {
+  font: inherit;
+  color: inherit;
+  background: var(--bg, #1e1f22);
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 4px;
+  padding: 4px 6px;
+}

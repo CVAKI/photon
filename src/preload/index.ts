@@ -141,6 +141,8 @@ const api: PhotonApi = {
     }
   },
   provider: {
+    roles: () => ipcRenderer.invoke(IPC.providerGetRoles),
+    setRoles: (roles) => ipcRenderer.invoke(IPC.providerSetRoles, roles),
     saveKey: (input) => ipcRenderer.invoke(IPC.providerSaveKey, input),
     listKeys: () => ipcRenderer.invoke(IPC.providerListKeys),
     deleteKey: (keyId) => ipcRenderer.invoke(IPC.providerDeleteKey, { keyId }),

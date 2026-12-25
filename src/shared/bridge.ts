@@ -7,6 +7,7 @@ import type { AgentEvent } from './agent-events'
 import type { DirEntry, WorkspaceInfo } from './workspace'
 import type { SkillInfo, SkillResult } from './skills'
 import type { ToolsResult, ToolsState } from './tools'
+import type { Roles } from './roles'
 import type { McpServerInput, McpServerState } from './mcp'
 import type { ApprovalMode, AuditDecision, AuditEntry, Decision, SafetyState } from './safety'
 import type { CheckpointList, RestorePlan } from './checkpoint'
@@ -168,6 +169,8 @@ export interface PhotonApi {
     onChange(cb: () => void): () => void
   }
   provider: {
+    roles(): Promise<Roles>
+    setRoles(roles: Roles): Promise<Roles>
     /** Checks the key with the provider first; it is only stored when the provider accepts it. */
     saveKey(input: SaveKeyInput): Promise<ProviderResult<{ keyId: string; models: ModelInfo[] }>>
     listKeys(): Promise<KeyInfo[]>

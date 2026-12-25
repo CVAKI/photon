@@ -9,7 +9,7 @@ import { PriceTableSchema, type PriceTable } from '@shared/telemetry'
 export const DEFAULT_PRICES: PriceTable = {
   note: 'USD per 1M tokens, list prices checked 2026-12-21. Estimates only. The longest matching "match" wins.',
   models: [
-    { match: 'claude-fable-5-2', input: 8, output: 40 },
+    { match: 'claude-fable-5-2', input: 8, output: 40, cachedInput: 0.2 },
     { match: 'claude-fable-5-1', input: 10, output: 50 },
     { match: 'claude-fable-5', input: 10, output: 50 },
     { match: 'claude-mythos-5-2', input: 8, output: 40 },
@@ -46,16 +46,21 @@ export function priceFor(
   table: PriceTable,
   provider: string,
   model: string
-): { input: number; output: number } | null {
+): { input: number; output: number; cachedInput?: number } | null {
   const id = model.toLowerCase()
-  let best: { input: number; output: number; len: number } | null = null
+  let best: { input: number; output: number; cachedInput?: number; len: number } | null = null
   for (const e of table.models) {
     if (e.provider && e.provider.toLowerCase() !== provider.toLowerCase()) continue
     const m = e.match.toLowerCase()
     if (id.includes(m) && (!best || m.length > best.len))
-      best = { input: e.input, output: e.output, len: m.length }
+      best = { input: e.input, output: e.output, cachedInput: e.cachedInput, len: m.length }
   }
-  if (best) return { input: best.input, output: best.output }
+  if (best)
+    return {
+      input: best.input,
+      output: best.output,
+      ...(best.cachedInput !== undefined ? { cachedInput: best.cachedInput } : {})
+    }
   // local models and OpenRouter ":free" models cost nothing (unless the user's table has a line for them)
   return provider === 'ollama' || id.endsWith(':free') ? { input: 0, output: 0 } : null
 }
@@ -66,8 +71,22 @@ export function costOf(
   provider: string,
   model: string,
   inputTokens: number,
-  outputTokens: number
+  outputTokens: number,
+  cachedTokens = 0,
+  cacheWriteTokens = 0
 ): number | null {
   const p = priceFor(table, provider, model)
-  return p ? (inputTokens * p.input + outputTokens * p.output) / 1_000_000 : null
+  if (!p) return null
+  // Claude: reads cost 0.1x input and writes 1.25x. Others: full price unless the table says otherwise.
+  const claude = model.toLowerCase().includes('claude')
+  const read = p.cachedInput ?? (claude ? p.input * 0.1 : p.input)
+  const write = claude ? p.input * 1.25 : p.input
+  const plain = Math.max(0, inputTokens - cachedTokens - cacheWriteTokens)
+  return (
+    (plain * p.input +
+      cachedTokens * read +
+      cacheWriteTokens * write +
+      outputTokens * p.output) /
+    1_000_000
+  )
 }

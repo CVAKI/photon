@@ -40,6 +40,9 @@ export interface GatewayTelemetry {
     ok: boolean
     errorKind?: string
     sessionId?: string
+    role?: string
+    cachedTokens?: number
+    cacheWriteTokens?: number
   }): void
   keyEvent(e: { keyId: string; kind: string; message: string }): void
   /** Before a request: the day and chat budgets. */
@@ -214,6 +217,8 @@ export class Gateway {
         let tokens = 0
         let tokensIn = 0
         let tokensOut = 0
+        let cached = 0
+        let written = 0
         const started = (this.d.now ?? Date.now)()
         const tally = (ok: boolean, errorKind?: string): void => {
           if (req.signal?.aborted) return // the user pressed Stop: not a provider result
@@ -226,7 +231,10 @@ export class Gateway {
             latencyMs: (this.d.now ?? Date.now)() - started,
             ok,
             errorKind,
-            sessionId: req.sessionId
+            sessionId: req.sessionId,
+            role: req.role,
+            cachedTokens: cached,
+            cacheWriteTokens: written
           })
         }
         try {
@@ -235,6 +243,8 @@ export class Gateway {
               tokens += c.inputTokens + c.outputTokens
               tokensIn += c.inputTokens
               tokensOut += c.outputTokens
+              cached += c.cachedTokens ?? 0
+              written += c.cacheWriteTokens ?? 0
             }
             delivered = true
             yield c

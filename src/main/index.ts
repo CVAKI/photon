@@ -48,6 +48,7 @@ import { CheckpointService } from './workspace/checkpoint-service'
 import { registerCheckpointIpc } from './ipc/checkpoints'
 import { SafetyService } from './safety/safety-service'
 import { JsonFile } from './gateway/key-store'
+import { Router } from './gateway/router'
 import { registerMcpIpc } from './ipc/mcp'
 import { McpManager } from './mcp/client'
 import { registerSafetyIpc } from './ipc/safety'
@@ -346,12 +347,16 @@ app.whenReady().then(() => {
     workspace.root()
   )
   registerCheckpointIpc(checkpoints, () => win)
+  const router = new Router(new JsonFile(join(app.getPath('userData'), 'roles.json')))
+  void router.load()
   const runtime = new AgentRuntime({
     maxSteps: () => safety.maxSteps(),
+    router,
     ...createMemoryHooks(
       memory,
-      counted,
-      () => providers.service.resolveChain(),
+      // memory notes are a side job: the fast model writes them
+      (chain, req) => counted(chain, { ...req, role: 'fast' }),
+      async () => router.chain('fast', await providers.service.resolveChain()),
       () => workspace.root()
     ),
     stream: counted,
@@ -412,7 +417,7 @@ app.whenReady().then(() => {
     runtime.resume(last.id, last.messages)
     return memory.restorableView(last.id)
   })
-  registerProviderIpc(providers, () => win?.webContents ?? null)
+  registerProviderIpc(providers, () => win?.webContents ?? null, router)
   createWindow(splash)
   // installed app only: a dev or test run must never replace itself (PHOTON_FAKE_UPDATE shows a pretend one)
   const source = app.isPackaged

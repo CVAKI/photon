@@ -23,6 +23,7 @@ import type { AgentEvent } from '@shared/agent-events'
 import type { ChainStep } from '@shared/providers'
 import type { ChatMessage, ChatRequest, StreamChunk } from '../gateway/adapters'
 import { ProviderError } from '../gateway/errors'
+import type { ModelRole } from '../../shared/roles'
 import { buildSystemPrompt } from './prompt'
 import { compact, SUMMARY_PROMPT } from '../memory/compactor'
 import { soundsUnsure, WEB_NUDGE } from './unsure'
@@ -50,6 +51,11 @@ export interface RuntimeDeps {
   workspace(): string
   /** Extra system prompt sections, read again for every model call (the skills index). */
   promptExtra?(): string[]
+  /** WO-020: model roles. */
+  router?: {
+    chain(role: ModelRole, base: ChainStep[]): ChainStep[]
+    escalate(failedRounds: number): boolean
+  }
   emit(e: AgentEvent): void
   /** Session persistence hook (WO-010 stores these). Called for every message added to the history. */
   persist?(sessionId: string, message: ChatMessage): void
@@ -106,6 +112,15 @@ function errText(e: unknown): string {
  */
 
 export class AgentRuntime {
+  /** Recalled notes, kept with the message they arrived with so the prompt prefix stays the same. */
+  private notes = new WeakMap<ChatMessage, string>()
+  private lastNote = ''
+  private failedRounds = 0
+
+  private route(role: ModelRole, base: ChainStep[]): ChainStep[] {
+    return this.d.router?.chain(role, base) ?? base
+  }
+
   private history: ChatMessage[] = []
   private mode: WorkMode = 'normal'
   private sessionId: string = randomUUID()
@@ -210,7 +225,14 @@ export class AgentRuntime {
         reason = 'stopped'
         return
       }
-      this.add({ role: 'user', content: text })
+      const userMessage: ChatMessage = { role: 'user', content: text }
+      // volatile text goes at the end of the prompt, never into the cached system prompt
+      if (this.recalled && this.recalled !== this.lastNote) {
+        this.notes.set(userMessage, this.recalled)
+        this.lastNote = this.recalled
+      }
+      this.failedRounds = 0
+      this.add(userMessage)
       let steps = 0
       // read once per message, so changing the setting does not move the limit mid-task
       const set = this.d.maxSteps ?? 25
@@ -380,6 +402,7 @@ export class AgentRuntime {
                   })
                 // after a repeat no further round starts, but the model still reports
                 if (repeated) verifyRounds = maxRounds
+                if (!allOk) this.failedRounds++
                 if (!allOk && more) phase = 'Fixing'
                 if (!allOk && (more || repeated)) continue
               }
@@ -415,6 +438,7 @@ export class AgentRuntime {
                   emit({ type: 'notice', text: 'Review passed.' })
                 } else {
                   openFailure = 'the review found problems'
+                  this.failedRounds++
                   emit({ type: 'notice', text: `Review failed.\n${verdict.problems}` })
                   const key = 'review:' + verdict.problems.toLowerCase().replace(/\W+/g, ' ')
                   const repeated = key === lastKey
@@ -642,7 +666,7 @@ export class AgentRuntime {
         text: `ERROR: ${MAX_DELEGATIONS} delegations is the limit for one message. Finish the work yourself or report where it stands.`
       }
     const out: DelegationResult = await runDelegation(args, {
-      stream: (req) => this.d.stream(chain, req),
+      stream: (req) => this.d.stream(this.route('coder', chain), { ...req, role: 'coder' }),
       tools: this.d.tools,
       workspace: this.d.workspace(),
       signal,
@@ -669,7 +693,8 @@ export class AgentRuntime {
         async (transcript) => {
           const work = (async () => {
             let out = ''
-            for await (const c of this.d.stream(chain, {
+            for await (const c of this.d.stream(this.route('fast', chain), {
+              role: 'fast',
               messages: [
                 { role: 'system', content: SUMMARY_PROMPT },
                 { role: 'user', content: transcript }
@@ -723,14 +748,25 @@ export class AgentRuntime {
             ...(this.mode === 'plan' ? [PLAN_NOTE] : []),
             ...(this.wrapUp ? ['Stop reading now. Reply with the numbered plan only.'] : []),
             ...(this.canPropose ? [PROPOSE_NOTE] : []),
-            ...(this.mode === 'loop' ? [LOOP_NOTE] : []),
-            ...(this.recalled ? [this.recalled] : [])
+            ...(this.mode === 'loop' ? [LOOP_NOTE] : [])
           ]
         })
       },
-      ...this.history
+      ...this.history.map((h) => {
+        const note = this.notes.get(h)
+        return note
+          ? { ...h, content: `${h.content}\n\n[Added by Photon, not typed by the user]\n${note}` }
+          : h
+      })
     ]
-    const source = this.d.stream(chain, {
+    const role: ModelRole =
+      this.mode === 'plan' || this.wrapUp
+        ? 'planner'
+        : this.d.router?.escalate(this.failedRounds)
+          ? 'strong'
+          : 'coder'
+    const source = this.d.stream(this.route(role, chain), {
+      role,
       messages,
       tools: defs,
       maxTokens: this.maxTokens,
@@ -768,7 +804,8 @@ export class AgentRuntime {
   ): Promise<ReturnType<typeof verdictOf>> {
     let out = ''
     try {
-      const source = this.d.stream(chain, {
+      const source = this.d.stream(this.route('coder', chain), {
+        role: 'coder',
         messages: [
           { role: 'system', content: request.system },
           { role: 'user', content: request.user }

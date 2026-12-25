@@ -334,6 +334,7 @@ export function Dashboard(): React.JSX.Element {
       `Requests: ${t.requests} (${t.errors} failed, ${pct(t.errors, t.requests)})`,
       `Tokens: ${t.inputTokens} in / ${t.outputTokens} out`,
       `Est. cost: ${fmtUsd(t.costUsd)}`,
+      `Cache: ${t.cachedTokens} of ${t.inputTokens} input tokens, saved ${fmtUsd(t.savedUsd)}`,
       `Avg time: ${t.avgLatencyMs ? fmtMs(t.avgLatencyMs) : '–'} (slowest 5%: ${t.p95LatencyMs ? fmtMs(t.p95LatencyMs) : '–'})`,
       '',
       'By provider\tRequests\tTokens in\tTokens out\tCost\tErrors\tAvg ms',
@@ -341,6 +342,9 @@ export function Dashboard(): React.JSX.Element {
       '',
       'By model\tRequests\tTokens in\tTokens out\tCost\tErrors\tAvg ms',
       ...sum.byModel.map((r) => row(r.id, r)),
+      '',
+      'By role\tRequests\tTokens in\tTokens out\tCost\tErrors\tAvg ms',
+      ...sum.byRole.map((r) => row(r.id, r)),
       '',
       'By key\tRequests\tTokens in\tTokens out\tCost\tErrors\tAvg ms',
       ...sum.byKey.map((r) => row(keyName(r.id, r.provider), r))
@@ -400,6 +404,11 @@ export function Dashboard(): React.JSX.Element {
                 sub={t.p95LatencyMs ? `slowest 5%: ${fmtMs(t.p95LatencyMs)}` : 'full answer'}
               />
               <Stat
+                label="Cache hits"
+                value={pct(t.cachedTokens, t.inputTokens)}
+                sub={`${fmtTok(t.cachedTokens)} cached · saved ${fmtUsd(t.savedUsd)}`}
+              />
+              <Stat
                 label="Error rate"
                 value={pct(t.errors, t.requests)}
                 sub={RANGE_LABELS[range]}
@@ -412,6 +421,7 @@ export function Dashboard(): React.JSX.Element {
               </p>
             )}
 
+            <Breakdown title="By role" rows={sum.byRole} name={(r) => r.id} empty="No requests yet." />
             <section className="dash-card">
               <h3>Requests over time</h3>
               {t.requests === 0 ? (

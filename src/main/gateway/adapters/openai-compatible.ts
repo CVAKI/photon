@@ -16,13 +16,18 @@ interface OpenAIToolCallDelta {
   id?: string
   function?: { name?: string; arguments?: string }
 }
+interface OpenAIUsage {
+  prompt_tokens?: number
+  completion_tokens?: number
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number } | null
+}
 interface OpenAIChunk {
   choices?: {
     delta?: { content?: string | null; tool_calls?: OpenAIToolCallDelta[] }
     finish_reason?: string | null
   }[]
-  usage?: { prompt_tokens?: number; completion_tokens?: number } | null
-  x_groq?: { usage?: { prompt_tokens?: number; completion_tokens?: number } }
+  usage?: OpenAIUsage | null
+  x_groq?: { usage?: OpenAIUsage }
   error?: { message?: string; code?: number | string }
 }
 
@@ -113,6 +118,12 @@ export abstract class OpenAICompatibleAdapter implements ProviderAdapter {
     await this.listModels(apiKey, signal)
   }
 
+  /** Most providers cache by themselves; one that needs a marker adds it here. */
+  protected cacheBody(req: ChatRequest): Record<string, unknown> {
+    void req
+    return {}
+  }
+
   /** Only providers that document a reasoning setting send one. */
   protected reasoningBody(req: ChatRequest): Record<string, unknown> {
     void req
@@ -130,7 +141,7 @@ export abstract class OpenAICompatibleAdapter implements ProviderAdapter {
     if (req.tools?.length) body['tools'] = toOpenAITools(req.tools)
     if (req.maxTokens) body[this.maxTokensParam] = req.maxTokens
     if (req.temperature !== undefined) body['temperature'] = req.temperature
-    Object.assign(body, this.reasoningBody(req))
+    Object.assign(body, this.reasoningBody(req), this.cacheBody(req))
 
     const { res, release } = await openResponse(
       this.baseUrl + this.chatPath,
@@ -186,7 +197,13 @@ export abstract class OpenAICompatibleAdapter implements ProviderAdapter {
         yield {
           type: 'usage',
           inputTokens: u.prompt_tokens ?? 0,
-          outputTokens: u.completion_tokens ?? 0
+          outputTokens: u.completion_tokens ?? 0,
+          ...(u.prompt_tokens_details?.cached_tokens
+            ? { cachedTokens: u.prompt_tokens_details.cached_tokens }
+            : {}),
+          ...(u.prompt_tokens_details?.cache_write_tokens
+            ? { cacheWriteTokens: u.prompt_tokens_details.cache_write_tokens }
+            : {})
         }
       }
     }

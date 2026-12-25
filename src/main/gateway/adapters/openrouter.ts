@@ -28,6 +28,13 @@ export class OpenRouterAdapter extends OpenAICompatibleAdapter {
     return req.lowReasoning ? { reasoning: { effort: 'low' } } : {}
   }
 
+  /** Claude models need a marker to cache; the others cache by themselves. */
+  protected cacheBody(req: ChatRequest): Record<string, unknown> {
+    return req.tools?.length && req.model.startsWith('anthropic/')
+      ? { cache_control: { type: 'ephemeral' } }
+      : {}
+  }
+
   protected parseModels(json: unknown): ModelInfo[] {
     const data = (json as { data?: ORModel[] }).data ?? []
     return data
