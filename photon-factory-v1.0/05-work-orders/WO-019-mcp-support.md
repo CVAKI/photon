@@ -4,7 +4,7 @@
 - **Depends on:** WO-007, WO-013
 - **Requirements:** FR-UP-4
 - **Estimate:** 3 days
-- **Status:** [ ] todo
+- **Status:** [x] done, tested on Windows. Not done: installing MCP servers through Tool-Hunter (optional), OAuth for HTTP servers, MCP tools for sub-agents.
 
 ## Objective
 Plug in existing tool servers (databases, browsers, GitHub, files) without custom code.

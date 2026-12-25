@@ -12,6 +12,7 @@ import type { SkillService } from '../skills/skill-service'
 import type { WebTools } from '../web/web-service'
 import type { HunterTools } from '../toolhunter/tool-hunter'
 import { TOOL_SOURCES } from '@shared/tools'
+import type { McpTools } from '../mcp/client'
 import { INSTALL_BLOCKED_HINT, installAttempt } from './install-guard'
 import type { SafetyService } from '../safety/safety-service'
 
@@ -334,7 +335,8 @@ export class ToolRegistry implements ToolHost {
     private safety?: SafetyGate,
     private linux?: Pick<LinuxShell, 'run' | 'interrupt'>,
     /** Saves the workspace before a tool that may change files. */
-    private checkpoint?: (label: string) => Promise<void>
+    private checkpoint?: (label: string) => Promise<void>,
+    private mcp?: McpTools
   ) {
     this.specs = [
       ...SPECS,
@@ -357,18 +359,25 @@ export class ToolRegistry implements ToolHost {
   }
 
   names(): string[] {
-    return this.usable().map((s) => s.name)
+    return [...this.usable().map((s) => s.name), ...this.mcpDefs().map((d) => d.name)]
+  }
+
+  // no approval gate means no MCP; plan mode only reads with our own tools
+  private mcpDefs(): ToolDef[] {
+    return this.mcp && this.safety && this.mode !== 'plan' ? this.mcp.defs() : []
   }
 
   defs(): ToolDef[] {
-    return this.usable().map((s) => ({
+    const own = this.usable().map((s) => ({
       name: s.name,
       description: s.description,
       parameters: jsonSchemaOf(s.schema)
     }))
+    return [...own, ...this.mcpDefs()]
   }
 
   async execute(name: string, rawArgs: unknown): Promise<ToolOutcome> {
+    if (this.mcp?.has(name)) return this.executeMcp(name, rawArgs)
     const spec = this.byName.get(name)
     if (!spec)
       return {
@@ -471,6 +480,30 @@ export class ToolRegistry implements ToolHost {
     if (gate?.allow) this.safety?.finish(gate, out)
     if (rejected) return { ...out, text: out.text + rejected, applied: args }
     return chainNote ? { ...out, text: `${chainNote}\n${out.text}` } : out
+  }
+
+  /** MCP calls pass the same gate as everything else; the server validates the arguments. */
+  private async executeMcp(name: string, rawArgs: unknown): Promise<ToolOutcome> {
+    if (!this.safety) return { ok: false, text: 'ERROR: MCP tools need the approval system.' }
+    if (this.mode === 'plan')
+      return { ok: false, text: `ERROR: Not run. Plan mode only reads. Put ${name} in the plan.` }
+    if (typeof rawArgs !== 'object' || rawArgs === null || Array.isArray(rawArgs))
+      return { ok: false, text: `ERROR: The arguments for ${name} must be a JSON object.` }
+    const args = rawArgs as Record<string, unknown>
+    const reviewing = this.mode === 'review' || this.safety.reviewEdits?.()
+    // the card shows the full arguments, so the user sees what is sent
+    const gate = await this.safety.gate(
+      name,
+      args,
+      reviewing ? JSON.stringify(args, null, 2).slice(0, 4000) : undefined
+    )
+    if (!gate.allow) return gate.outcome
+    const generation = this.generation
+    await this.checkpoint?.(`Before ${name}`)
+    if (generation !== this.generation) return { ok: false, text: `ERROR: ${name} was stopped.` }
+    const out = await this.mcp!.call(name, args)
+    this.safety.finish(gate, out)
+    return out
   }
 
   private async dropsTests(name: string, args: Record<string, unknown>): Promise<boolean> {
@@ -615,6 +648,7 @@ export class ToolRegistry implements ToolHost {
     this.web?.interrupt()
     this.hunter?.interrupt()
     this.linux?.interrupt()
+    this.mcp?.interrupt()
     this.terminal.interrupt()
   }
 }

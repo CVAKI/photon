@@ -47,6 +47,13 @@ export const IPC = {
   checkpointList: 'checkpoint:list',
   checkpointPlan: 'checkpoint:plan',
   checkpointRestore: 'checkpoint:restore',
+  // WO-019: MCP
+  mcpList: 'mcp:list',
+  mcpAdd: 'mcp:add',
+  mcpRemove: 'mcp:remove',
+  mcpEnable: 'mcp:enable',
+  mcpRestart: 'mcp:restart',
+  mcpLog: 'mcp:log',
   // WO-013: safety
   safetyState: 'safety:state',
   safetySetMode: 'safety:set-mode',

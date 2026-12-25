@@ -7,6 +7,7 @@ import type { AgentEvent } from './agent-events'
 import type { DirEntry, WorkspaceInfo } from './workspace'
 import type { SkillInfo, SkillResult } from './skills'
 import type { ToolsResult, ToolsState } from './tools'
+import type { McpServerInput, McpServerState } from './mcp'
 import type { ApprovalMode, AuditDecision, AuditEntry, Decision, SafetyState } from './safety'
 import type { CheckpointList, RestorePlan } from './checkpoint'
 import type { MemoryKind, MemorySettings, MemoryState } from './memory'
@@ -102,6 +103,14 @@ export interface PhotonApi {
   clipboard: {
     read(): Promise<string>
     write(text: string): Promise<void>
+  }
+  mcp: {
+    list(): Promise<McpServerState[]>
+    add(server: McpServerInput): Promise<McpServerState[]>
+    remove(name: string): Promise<McpServerState[]>
+    enable(name: string, on: boolean): Promise<McpServerState[]>
+    restart(name: string): Promise<McpServerState[]>
+    log(name: string): Promise<string>
   }
   safety: {
     setSteps(n: number): Promise<SafetyState>

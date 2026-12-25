@@ -4,7 +4,7 @@
 - **Depends on:** WO-008, WO-013
 - **Requirements:** FR-UP-3
 - **Estimate:** 3 days
-- **Status:** [ ] todo
+- **Status:** [x] done (2026-12-24, wo018j, tested on Windows)
 
 ## Objective
 The user stays in control: see exactly what changes and approve the plan before execution.

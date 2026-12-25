@@ -2918,3 +2918,25 @@ li.tool-row {
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+
+/* WO-019: MCP servers */
+.mcp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mcp-form input,
+.mcp-form textarea {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.mcp-log {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+}

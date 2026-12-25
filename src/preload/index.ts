@@ -86,6 +86,14 @@ const api: PhotonApi = {
     read: () => ipcRenderer.invoke(IPC.clipboardRead),
     write: (text) => ipcRenderer.invoke(IPC.clipboardWrite, text)
   },
+  mcp: {
+    list: () => ipcRenderer.invoke(IPC.mcpList),
+    add: (server) => ipcRenderer.invoke(IPC.mcpAdd, server),
+    remove: (name) => ipcRenderer.invoke(IPC.mcpRemove, name),
+    enable: (name, on) => ipcRenderer.invoke(IPC.mcpEnable, { name, on }),
+    restart: (name) => ipcRenderer.invoke(IPC.mcpRestart, name),
+    log: (name) => ipcRenderer.invoke(IPC.mcpLog, name)
+  },
   safety: {
     setSteps: (n) => ipcRenderer.invoke(IPC.safetySetSteps, n),
     state: () => ipcRenderer.invoke(IPC.safetyState),

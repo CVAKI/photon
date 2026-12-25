@@ -19,6 +19,8 @@ import { classifyCommand, type ClassifyContext } from './classifier'
 const DIALOG_TOOLS = new Set(['delete_file', 'create_skill', 'install_tool', 'uninstall_tool'])
 /** Tools that change things in the ask-always mode. */
 const CHANGING_TOOLS = new Set(['run_command', 'run_linux', 'write_file', 'edit_file'])
+const MCP_DESTRUCTIVE =
+  /(delete|remove|drop|destroy|write|edit|move|rename|create|update|insert|push|merge|send|post|exec|run|kill|reset|truncate)/i
 const DENIED_BY_USER = /did not approve|not approved|user declined|was stopped/i
 
 export type GateResult =
@@ -199,7 +201,7 @@ export class SafetyService {
     const mustAsk =
       review !== undefined ||
       (mode === 'ask-all'
-        ? CHANGING_TOOLS.has(tool)
+        ? CHANGING_TOOLS.has(tool) || tool.startsWith('mcp__')
         : mode === 'ask-risky'
           ? verdict.tier === 'approval'
           : verdict.tier === 'approval' && !verdict.auto)
@@ -389,6 +391,23 @@ export class SafetyService {
           }
         }
       default:
+        // WO-019: we cannot know what a server's tool does, so it needs approval.
+        // Destructive-looking names ask in every mode and cannot be allowed for the session.
+        if (tool.startsWith('mcp__')) {
+          const destructive = MCP_DESTRUCTIVE.test(tool.split('__').slice(2).join('__'))
+          return {
+            action: `${tool} ${compactArgs(args)}`.trim(),
+            verdict: {
+              tier: 'approval',
+              category: 'mcp',
+              reason: destructive
+                ? 'This MCP tool looks like it changes or removes things.'
+                : 'Calls a tool on an MCP server.',
+              auto: !destructive,
+              ruleKey: tool
+            }
+          }
+        }
         return {
           action: `${tool} ${compactArgs(args)}`.trim(),
           verdict: safe('read', 'Reads or looks things up.')

@@ -5,6 +5,7 @@ import { useUi } from '../store/ui'
 import { PanelHead } from '../components/PanelHead'
 import { useWorkspace } from '../store/workspace'
 import { WorkspaceBar } from '../components/WorkspaceBar'
+import { McpSettings } from '../components/McpSettings'
 import { SafetySettings } from '../components/SafetySettings'
 
 export function Settings(): React.JSX.Element {
@@ -75,6 +76,7 @@ export function Settings(): React.JSX.Element {
           <span>Right-click to copy the selected text, or paste when nothing is selected</span>
         </label>
         <SafetySettings />
+        <McpSettings />
       </div>
     </section>
   )

@@ -47,6 +47,9 @@ import { AuditLog } from './safety/audit-log'
 import { CheckpointService } from './workspace/checkpoint-service'
 import { registerCheckpointIpc } from './ipc/checkpoints'
 import { SafetyService } from './safety/safety-service'
+import { JsonFile } from './gateway/key-store'
+import { registerMcpIpc } from './ipc/mcp'
+import { McpManager } from './mcp/client'
 import { registerSafetyIpc } from './ipc/safety'
 import { Telemetry } from './telemetry/metrics'
 import { OtelExporter } from './telemetry/otel'
@@ -321,6 +324,19 @@ app.whenReady().then(() => {
     })
   })
   registerSafetyIpc(safety, audit, () => win)
+  const mcp = new McpManager(
+    new JsonFile(join(app.getPath('userData'), 'mcp.json')),
+    {
+      available: () => safeStorage.isAsyncEncryptionAvailable(),
+      encrypt: async (plain) => (await safeStorage.encryptStringAsync(plain)).toString('base64'),
+      decrypt: async (enc) =>
+        (await safeStorage.decryptStringAsync(Buffer.from(enc, 'base64'))).result
+    },
+    () => workspace.root()
+  )
+  registerMcpIpc(mcp, () => win)
+  void mcp.load()
+  app.on('before-quit', () => void mcp.close())
   // the page itself is refused clipboard access, so copy and paste go through here, for our window only
   ipcMain.handle(IPC.clipboardRead, (e) => (e.sender === win?.webContents ? clipboard.readText() : ''))
   ipcMain.handle(IPC.clipboardWrite, (e, text: unknown) => {
@@ -354,7 +370,8 @@ app.whenReady().then(() => {
       hunter,
       safety,
       linux,
-      (label) => checkpoints.save(label)
+      (label) => checkpoints.save(label),
+      mcp
     ),
     promptExtra: () => [...skills.promptIndex(), ...hunter.promptIndex()],
     workspace: () => workspace.root(),
