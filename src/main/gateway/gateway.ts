@@ -83,6 +83,11 @@ const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
     )
   })
 
+/** A model that kept failing is skipped this long, as long as another one can answer. */
+const REST_MS = 3 * 60_000
+/** Keys tried on one failing model before moving to the fallback. */
+const TRIES_WITH_FALLBACK = 3
+
 const LOCAL_KEY = { id: 'ollama:local', label: 'Local', key: '' }
 
 /**
@@ -92,6 +97,7 @@ const LOCAL_KEY = { id: 'ollama:local', label: 'Local', key: '' }
  */
 export class Gateway {
   private pools = new Map<ProviderId, KeyPool>()
+  private resting = new Map<string, number>()
   private maxWaitMs: number
   private maxWaits: number
   private sleep: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -163,6 +169,15 @@ export class Gateway {
     for (const [i, step] of chain.entries()) {
       const name = PROVIDER_LABELS[step.provider]
       const next = chain[i + 1]
+      const modelId = `${step.provider}|${step.model}`
+      const clock = this.d.now ?? Date.now
+      const rests = (s: ChainStep): boolean =>
+        (this.resting.get(`${s.provider}|${s.model}`) ?? 0) > clock()
+      if (rests(step) && chain.slice(i + 1).some((s) => !rests(s))) {
+        problems.push(`${name}: ${step.model} is resting after repeated failures`)
+        continue
+      }
+      let busy = 0
       const pool = await this.poolFor(step.provider)
       if (pool.size === 0) {
         problems.push(`${name}: no key saved`)
@@ -183,9 +198,9 @@ export class Gateway {
 
       for (;;) {
         if (req.signal?.aborted) throw new ProviderError('network', 'Request cancelled')
-        const key = pool.acquire(tried)
+        const key = pool.acquire(tried, step.model)
         if (!key) {
-          const wait = pool.msUntilAvailable()
+          const wait = pool.msUntilAvailable(step.model)
           if (wait !== null && wait <= this.maxWaitMs && waits < this.maxWaits) {
             waits++
             await this.sleep(wait, req.signal)
@@ -250,6 +265,7 @@ export class Gateway {
             yield c
           }
           tally(true)
+          this.resting.delete(modelId)
           const warn = pool.report(key.id, 'ok', { tokens })
           if (warn) this.emit({ type: 'budget_warning', provider: step.provider, message: warn })
           return
@@ -258,16 +274,33 @@ export class Gateway {
           tally(false, e.kind)
           if (e.kind !== 'client' && !req.signal?.aborted)
             tel?.keyEvent({ keyId: key.id, kind: e.kind, message: e.message })
-          if (e.kind === 'client' && !delivered) throw e // a bad request fails on every key
-          pool.report(key.id, e.kind, { retryAfterMs: e.retryAfterMs, message: e.message })
+          if (e.kind === 'client' && !delivered) {
+            // a bad request fails on every key; a role's model may still have a fallback that works
+            if (!next || !req.role) throw e
+            this.resting.set(modelId, clock() + REST_MS)
+            failure = e
+            lastKind = e.kind
+            break
+          }
+          pool.report(key.id, e.kind, {
+            retryAfterMs: e.retryAfterMs,
+            message: e.message,
+            model: step.model
+          })
           this.emit({ type: 'key_state', provider: step.provider })
           if (delivered) throw e // part of the answer is already out; it cannot be replayed
           failure = e
           lastKind = e.kind
           tried.add(key.id)
           prev = { label: key.label, kind: e.kind }
+          if (e.kind === 'rate' || e.kind === 'server' || e.kind === 'network') {
+            busy++
+            if (next && busy >= TRIES_WITH_FALLBACK) break
+          }
         }
       }
+
+      if (busy) this.resting.set(modelId, clock() + REST_MS)
 
       problems.push(
         `${name}: ${failure ? failure.message : 'all keys are unavailable (dead, out of credit or cooling)'}`

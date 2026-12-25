@@ -4,7 +4,7 @@
 - **Depends on:** WO-006, WO-007
 - **Requirements:** FR-UP-5
 - **Estimate:** 3 days
-- **Status:** [x] done, tested on Windows. Cost drop not measured (free models). Not done: the embedder role (changing the embedding model needs stored memories re-embedded); chat titles use no model.
+- **Status:** [ ] built, awaiting Windows test. Not done: the embedder role (changing the embedding model needs stored memories re-embedded); chat titles use no model.
 
 ## Objective
 Cut cost and latency while keeping quality.

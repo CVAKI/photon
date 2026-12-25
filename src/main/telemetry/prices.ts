@@ -14,6 +14,8 @@ export const DEFAULT_PRICES: PriceTable = {
     { match: 'claude-fable-5', input: 10, output: 50 },
     { match: 'claude-mythos-5-2', input: 8, output: 40 },
     { match: 'claude-mythos-5-1', input: 10, output: 50 },
+    { match: 'claude-opus-5-6', input: 4, output: 20, cachedInput: 0.2 },
+    { match: 'claude-sonnet-5-6', input: 2, output: 10 },
     { match: 'claude-opus-5-5', input: 4, output: 20 },
     { match: 'claude-opus-5', input: 5, output: 25 },
     { match: 'claude-opus-4-5', input: 5, output: 25 },
@@ -47,11 +49,13 @@ export function priceFor(
   provider: string,
   model: string
 ): { input: number; output: number; cachedInput?: number } | null {
-  const id = model.toLowerCase()
+  // OpenRouter writes "5.6" where the provider writes "5-6"
+  const plain = (t: string): string => t.toLowerCase().replaceAll('.', '-')
+  const id = plain(model)
   let best: { input: number; output: number; cachedInput?: number; len: number } | null = null
   for (const e of table.models) {
     if (e.provider && e.provider.toLowerCase() !== provider.toLowerCase()) continue
-    const m = e.match.toLowerCase()
+    const m = plain(e.match)
     if (id.includes(m) && (!best || m.length > best.len))
       best = { input: e.input, output: e.output, cachedInput: e.cachedInput, len: m.length }
   }

@@ -35,6 +35,8 @@ export interface ReportInfo {
   retryAfterMs?: number
   message?: string
   tokens?: number
+  /** A rate limit or outage then rests the key for this model only. */
+  model?: string
 }
 
 const DEFAULT_RATE = { capacity: 20, refillPerSec: 1 }
@@ -44,6 +46,8 @@ export class KeyPool {
   private keys: PoolKey[] = []
   private buckets = new Map<string, TokenBucket>()
   private rr = 0
+  /** "keyId\nmodel" -> epoch ms until which that key is left alone for that model. */
+  private modelCool = new Map<string, number>()
   private now: () => number
   private strategy: Strategy
   private rate: { capacity: number; refillPerSec: number }
@@ -87,8 +91,13 @@ export class KeyPool {
     }
   }
 
+  private coolFor(id: string, model?: string): number {
+    return model ? (this.modelCool.get(`${id}\n${model}`) ?? 0) : 0
+  }
+
   private refresh(): void {
     const t = this.now()
+    for (const [k, until] of this.modelCool) if (until <= t) this.modelCool.delete(k)
     for (const k of this.keys) {
       if (k.state === 'cooling' && k.coolUntil <= t) {
         k.state = 'healthy'
@@ -98,10 +107,14 @@ export class KeyPool {
   }
 
   /** A usable key (and one rate-limit token spent on it), skipping `exclude`; null when none is usable right now. */
-  acquire(exclude: ReadonlySet<string> = new Set()): PoolKey | null {
+  acquire(exclude: ReadonlySet<string> = new Set(), model?: string): PoolKey | null {
     this.refresh()
     const ok = this.keys.filter(
-      (k) => k.state === 'healthy' && !exclude.has(k.id) && this.buckets.get(k.id)?.canTake()
+      (k) =>
+        k.state === 'healthy' &&
+        !exclude.has(k.id) &&
+        !this.coolFor(k.id, model) &&
+        this.buckets.get(k.id)?.canTake()
     )
     if (!ok.length) return null
     let pick: PoolKey
@@ -123,14 +136,15 @@ export class KeyPool {
    * Shortest wait until some key could be used again: a cooling key recovering, or a rate-limit
    * bucket refilling. null = nothing will recover on its own (all dead / exhausted / no keys).
    */
-  msUntilAvailable(): number | null {
+  msUntilAvailable(model?: string): number | null {
     this.refresh()
     let best: number | null = null
     const t = this.now()
     for (const k of this.keys) {
       let ms: number | null = null
       if (k.state === 'cooling') ms = Math.max(0, k.coolUntil - t)
-      else if (k.state === 'healthy') ms = this.buckets.get(k.id)?.msUntil() ?? 0
+      else if (k.state === 'healthy')
+        ms = Math.max(this.coolFor(k.id, model) - t, this.buckets.get(k.id)?.msUntil() ?? 0)
       if (ms !== null && (best === null || ms < best)) best = ms
     }
     return best
@@ -153,12 +167,13 @@ export class KeyPool {
     k.lastError = info.message
     if (kind === 'auth') k.state = 'dead'
     else if (kind === 'credit') k.state = 'exhausted'
-    else if (kind === 'rate') {
-      k.state = 'cooling'
-      k.coolUntil = this.now() + (info.retryAfterMs ?? this.rateCoolMs)
-    } else if (kind === 'server' || kind === 'network') {
-      k.state = 'cooling'
-      k.coolUntil = this.now() + this.serverCoolMs
+    else if (kind === 'rate' || kind === 'server' || kind === 'network') {
+      const ms = kind === 'rate' ? (info.retryAfterMs ?? this.rateCoolMs) : this.serverCoolMs
+      if (info.model) this.modelCool.set(`${id}\n${info.model}`, this.now() + ms)
+      else {
+        k.state = 'cooling'
+        k.coolUntil = this.now() + ms
+      }
     }
     // 'client' (a bad request) says nothing about the key
     return
@@ -171,6 +186,7 @@ export class KeyPool {
     k.state = 'healthy'
     k.coolUntil = 0
     k.lastError = undefined
+    for (const m of this.modelCool.keys()) if (m.startsWith(`${id}\n`)) this.modelCool.delete(m)
     return true
   }
 
@@ -184,7 +200,11 @@ export class KeyPool {
     return this.keys.map((k) => ({
       id: k.id,
       label: k.label,
-      state: k.state,
+      // resting for some model shows as cooling, though other models may still use it
+      state:
+        k.state === 'healthy' && [...this.modelCool.keys()].some((m) => m.startsWith(`${k.id}\n`))
+          ? ('cooling' as const)
+          : k.state,
       lastError: k.lastError,
       used: k.used
     }))
