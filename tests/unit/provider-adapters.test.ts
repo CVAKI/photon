@@ -319,7 +319,7 @@ describe('request shapes', () => {
     const r = await lastChat('ollama', { maxTokens: 64, temperature: 0.5 })
     expect(r.path).toBe('/api/chat')
     expect(r.headers['authorization']).toBeUndefined()
-    expect(r.body.options).toEqual({ temperature: 0.5, num_predict: 64 })
+    expect(r.body.options).toEqual({ temperature: 0.5, num_predict: 64, num_ctx: 16_384 })
     expect(r.body.messages[2].tool_calls[1]).toEqual({
       function: { name: 'read_file', arguments: { path: 'a.txt' } }
     })

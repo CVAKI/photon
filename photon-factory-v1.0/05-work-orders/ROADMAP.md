@@ -83,7 +83,7 @@ Total estimate: roughly 35 working days for one developer, less with an AI codin
 | WO-018 | Diff review and plan-first mode | WO-008, WO-013 | 3 days | [x] |
 | WO-019 | MCP (Model Context Protocol) client | WO-007, WO-013 | 3 days | [x] |
 | WO-020 | Prompt caching and smart model routing | WO-006, WO-007 | 3 days | [x] |
-| WO-021 | Code map and language diagnostics | WO-008, WO-010 | 4 days | [ ] |
+| WO-021 | Code map and language diagnostics | WO-008, WO-010 | 4 days | [x] |
 | WO-022 | Browser tool (Playwright) with screenshots | WO-007, WO-013 | 3 days | [ ] |
 | WO-023 | Parallel agents with git worktrees | WO-013, WO-016 | 4 days | [ ] |
 | WO-024 | Hooks, slash commands and background tasks | WO-007, WO-013 | 3 days | [ ] |

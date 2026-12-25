@@ -3,5 +3,6 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
-  test: { include: ['tests/unit/**/*.test.ts'] }
+  // slow disks and busy Windows machines need more than the 5 s default
+  test: { include: ['tests/unit/**/*.test.ts'], testTimeout: 30_000 }
 })

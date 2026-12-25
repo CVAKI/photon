@@ -10,6 +10,7 @@ import {
   net,
   safeStorage
 } from 'electron'
+import { CodeMap } from './codemap/code-map'
 import electronUpdater from 'electron-updater'
 import { startAutoUpdate } from './updater'
 import { fakeUpdater } from './fake-updater'
@@ -347,6 +348,7 @@ app.whenReady().then(() => {
     workspace.root()
   )
   registerCheckpointIpc(checkpoints, () => win)
+  const codeMap = new CodeMap(join(app.getPath('userData'), 'codemap.json'))
   const router = new Router(new JsonFile(join(app.getPath('userData'), 'roles.json')))
   void router.load()
   const runtime = new AgentRuntime({
@@ -376,9 +378,17 @@ app.whenReady().then(() => {
       safety,
       linux,
       (label) => checkpoints.save(label),
-      mcp
+      mcp,
+      codeMap
     ),
-    promptExtra: () => [...skills.promptIndex(), ...hunter.promptIndex()],
+    promptExtra: () => {
+      void codeMap.refresh(workspace.root()).catch(() => undefined) // ready for the next step
+      return [
+        ...skills.promptIndex(),
+        ...hunter.promptIndex(),
+        ...codeMap.summary(workspace.root())
+      ]
+    },
     workspace: () => workspace.root(),
     emit: (e) => send(IPC.agentEvent, e),
     delegation: true,

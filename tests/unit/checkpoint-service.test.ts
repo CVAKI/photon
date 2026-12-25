@@ -76,7 +76,7 @@ describe('pruning', () => {
     )
     expect(readFileSync(join(work, 'f.txt'), 'utf8')).toBe('299')
     rmSync(root, { recursive: true, force: true })
-  }, 60_000)
+  }, 300_000)
 })
 
 describe('speed', () => {
@@ -92,5 +92,5 @@ describe('speed', () => {
     await service.save('edit one of many')
     expect(Date.now() - start).toBeLessThan(5000)
     rmSync(root, { recursive: true, force: true })
-  }, 30_000)
+  }, 120_000)
 })

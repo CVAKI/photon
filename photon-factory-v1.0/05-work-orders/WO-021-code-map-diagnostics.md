@@ -4,7 +4,7 @@
 - **Depends on:** WO-008, WO-010
 - **Requirements:** FR-UP-6
 - **Estimate:** 4 days
-- **Status:** [ ] todo
+- **Status:** [x] done, tested on Windows. Not done: eslint and pyright in get_diagnostics, the LSP client, the verify-before-done hook. find_references is a text match.
 
 ## Objective
 The agent navigates large codebases cheaply and sees real compiler errors.

@@ -15,6 +15,11 @@ interface ShowReply {
   model_info?: Record<string, unknown>
 }
 
+/** Room for the request and the reply, in two steps so Ollama does not reload the model every turn. */
+export function contextSize(chars: number, maxTokens = 4096): number {
+  return Math.ceil(chars / 3) + maxTokens <= 16_384 ? 16_384 : 32_768
+}
+
 export class OllamaAdapter implements ProviderAdapter {
   readonly id = 'ollama' as const
 
@@ -98,7 +103,9 @@ export class OllamaAdapter implements ProviderAdapter {
     if (req.maxTokens) options['num_predict'] = req.maxTokens
     const body: Record<string, unknown> = { model: req.model, messages, stream: true }
     if (req.tools?.length) body['tools'] = toOpenAITools(req.tools)
-    if (Object.keys(options).length) body['options'] = options
+    // without num_ctx Ollama uses a small window and silently drops the start of a long prompt
+    options['num_ctx'] = contextSize(JSON.stringify(body).length, req.maxTokens)
+    body['options'] = options
 
     const { res, release } = await openResponse(
       `${this.baseUrl}/api/chat`,

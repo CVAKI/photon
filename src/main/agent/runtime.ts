@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { textToolCall } from './text-call'
 import {
   changeOf,
   failureKey,
@@ -369,7 +370,10 @@ export class AgentRuntime {
               for (const check of verifyChecks.commands.slice(0, MAX_CHECKS)) {
                 if (ac.signal.aborted) break
                 const out = await Promise.race([
-                  this.d.tools.execute('run_command', { command: check.command }),
+                  this.d.tools.execute('run_command', {
+                    command: check.command,
+                    timeoutSec: 600 // a test run often takes longer than the 60 s default
+                  }),
                   aborted.then((): ToolOutcome => ({
                     ok: false,
                     text: 'Cancelled: the user pressed Stop.'
@@ -801,6 +805,13 @@ export class AgentRuntime {
         calls.push({ id: c.id || `call_${stepId}_${calls.length}`, name: c.name, args: c.args })
       }
     }
+    const printed = calls.length
+      ? null
+      : textToolCall(
+          text,
+          defs.map((d) => d.name)
+        )
+    if (printed) calls.push({ id: `call_${stepId}_0`, ...printed })
     return { text, calls }
   }
 

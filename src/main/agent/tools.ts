@@ -1,4 +1,5 @@
 import { applyHunks, hunksOf } from '../../shared/hunks'
+import { parseDiagnostics, type CodeMap } from '../codemap/code-map'
 import { lineDiff, PLAN_TOOLS, type WorkMode } from '../../shared/work-mode'
 import { fixPowerShellChains } from './ps-chain'
 import { z } from 'zod'
@@ -315,6 +316,29 @@ export type SafetyGate = Pick<SafetyService, 'gate' | 'finish' | 'stopPending' |
 /** Review mode asks before each of these. delete_file and installs already ask in their own dialog. */
 const REVIEWED = ['write_file', 'edit_file', 'run_command', 'run_linux', 'send_keys']
 
+const MAP_SPECS: ToolSpec[] = [
+  {
+    name: 'find_symbol',
+    description: 'Where a function, class or type is defined, with that line of source (usable as oldText in edit_file). Use this before reading files.',
+    schema: z.object({ name: z.string().min(1).max(200) })
+  },
+  {
+    name: 'list_symbols',
+    description: 'The functions and classes in one file, with line numbers.',
+    schema: z.object({ path: z.string().min(1).max(500) })
+  },
+  {
+    name: 'find_references',
+    description: 'Lines that mention a name (best effort, text match).',
+    schema: z.object({ name: z.string().min(1).max(200) })
+  },
+  {
+    name: 'get_diagnostics',
+    description: 'Compiler errors with file and line: tsc for TypeScript, ruff for Python.',
+    schema: z.object({ language: z.enum(['typescript', 'python']).default('typescript') })
+  }
+]
+
 const TEST_FILE = /(^|[\\/])(tests?[\\/]|tests?\.[cm]?[jt]sx?$)|\.(test|spec)\.[^\\/]+$/i
 /** Lines that call a test or an assertion. */
 const TEST_LINE = /^\s*(await\s+)?(check|expect|assert[\w.]*|it|test)\s*\(/gm
@@ -336,11 +360,13 @@ export class ToolRegistry implements ToolHost {
     private linux?: Pick<LinuxShell, 'run' | 'interrupt'>,
     /** Saves the workspace before a tool that may change files. */
     private checkpoint?: (label: string) => Promise<void>,
-    private mcp?: McpTools
+    private mcp?: McpTools,
+    private codeMap?: CodeMap
   ) {
     this.specs = [
       ...SPECS,
       ...(files ? FILE_SPECS : []),
+      ...(codeMap && workspace ? MAP_SPECS : []),
       ...(skills ? SKILL_SPECS : []),
       ...(web ? WEB_SPECS : []),
       ...(hunter ? HUNT_SPECS : []),
@@ -348,6 +374,31 @@ export class ToolRegistry implements ToolHost {
       ...(linux && safety ? LINUX_SPECS : [])
     ]
     this.byName = new Map(this.specs.map((s) => [s.name, s]))
+  }
+
+  private async mapTool(
+    name: string,
+    a: { name: string; path: string; language: string }
+  ): Promise<ToolOutcome> {
+    if (name === 'get_diagnostics') {
+      // through run_command, so approval, review and blocking apply as for any command
+      const out = await this.execute('run_command', {
+        command:
+          a.language === 'python'
+            ? 'ruff check --output-format=concise .'
+            : 'npx --no-install tsc --noEmit --pretty false'
+      })
+      const found = parseDiagnostics(out.text)
+      return found.length ? { ...out, text: found.join('\n') } : out
+    }
+    await this.codeMap!.refresh(this.workspace!())
+    const text =
+      name === 'find_symbol'
+        ? this.codeMap!.findSymbol(a.name)
+        : name === 'list_symbols'
+          ? this.codeMap!.listSymbols(a.path)
+          : this.codeMap!.findReferences(a.name)
+    return { ok: true, text }
   }
 
   setWorkMode(mode: WorkMode): void {
@@ -390,6 +441,8 @@ export class ToolRegistry implements ToolHost {
         text: `ERROR: Not run. Plan mode only reads. Put this in the numbered plan instead of calling ${name}.`
       }
     const parsed = spec.schema.safeParse(rawArgs)
+    if (parsed.success && this.codeMap && MAP_SPECS.some((s) => s.name === name))
+      return this.mapTool(name, parsed.data as { name: string; path: string; language: string })
     if (!parsed.success) {
       const got =
         typeof rawArgs === 'string'
