@@ -239,6 +239,7 @@ export class AgentRuntime {
       const maxSteps = typeof set === 'function' ? set() : set
       // plan mode: the model tried to act or said nothing, so the next step gets no tools
       let planNow = false
+      let planAsked = false
       // files the user said no to: no second way in during this message
       const deniedFiles = new Set<string>()
       let nudges = 0
@@ -326,6 +327,14 @@ export class AgentRuntime {
           searched = true
           emit({ type: 'notice', text: 'Not sure about that. Searching the web to check.' })
           this.add({ role: 'user', content: WEB_NUDGE })
+          continue
+        }
+        // a plan-mode answer without numbered steps gives no plan card: ask once for the list
+        if (!step.calls.length && mode === 'plan' && !planAsked && !planSteps(step.text).length) {
+          planAsked = true
+          planNow = true
+          emit({ type: 'notice', text: 'No numbered plan yet. Asking for it.' })
+          this.add({ role: 'user', content: PLAN_NUDGE })
           continue
         }
         if (!step.calls.length) {

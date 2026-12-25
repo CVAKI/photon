@@ -56,3 +56,5 @@ tmp/
 temp/
 *.tmp
 *.swp
+
+woe2e-report/

@@ -23,15 +23,18 @@ export function buildSystemPrompt({ workspace, tools, extra = [] }: PromptInput)
       ? [
           '- Create, read and change files with the file tools (write_file, edit_file, read_file, list_dir, search_files, delete_file), not with shell commands. They work only inside the workspace and the allowed folders. If one is refused, tell the user; do not get around it with a command or a different path.'
         ]
-      : [
-          "- Multi-line commands are fine and keep their line breaks. To write a file, use a single-quoted here-string and pipe it to Set-Content on the SAME line as the closing marker. Exactly like this (the `|` comes right after `'@`):",
-          "@'",
-          'first line of the file',
-          'second line of the file',
-          "'@ | Set-Content -Path hello.js -Encoding UTF8",
-          "- Never put Set-Content on its own line after the closing `'@`: it would then ask for a value and hang. Read the file back to check it.",
-          '- You cannot edit files directly yet: create and change files with commands like that.'
-        ]),
+      : // plan mode has neither: teaching it to write files with commands makes it try
+        tools.some((t) => t.name === 'run_command')
+        ? [
+            "- Multi-line commands are fine and keep their line breaks. To write a file, use a single-quoted here-string and pipe it to Set-Content on the SAME line as the closing marker. Exactly like this (the `|` comes right after `'@`):",
+            "@'",
+            'first line of the file',
+            'second line of the file',
+            "'@ | Set-Content -Path hello.js -Encoding UTF8",
+            "- Never put Set-Content on its own line after the closing `'@`: it would then ask for a value and hang. Read the file back to check it.",
+            '- You cannot edit files directly yet: create and change files with commands like that.'
+          ]
+        : []),
     '',
     '## Tools',
     toolList,
