@@ -1,4 +1,5 @@
 import { applyHunks, hunksOf } from '../../shared/hunks'
+import { VIEW_SPECS, type AgentWebView } from '../web/web-view'
 import { parseDiagnostics, type CodeMap } from '../codemap/code-map'
 import { lineDiff, PLAN_TOOLS, type WorkMode } from '../../shared/work-mode'
 import { fixPowerShellChains } from './ps-chain'
@@ -361,7 +362,8 @@ export class ToolRegistry implements ToolHost {
     /** Saves the workspace before a tool that may change files. */
     private checkpoint?: (label: string) => Promise<void>,
     private mcp?: McpTools,
-    private codeMap?: CodeMap
+    private codeMap?: CodeMap,
+    private view?: AgentWebView
   ) {
     this.specs = [
       ...SPECS,
@@ -369,6 +371,7 @@ export class ToolRegistry implements ToolHost {
       ...(codeMap && workspace ? MAP_SPECS : []),
       ...(skills ? SKILL_SPECS : []),
       ...(web ? WEB_SPECS : []),
+      ...(view ? VIEW_SPECS : []),
       ...(hunter ? HUNT_SPECS : []),
       // without the gate there is no approval, so no Linux
       ...(linux && safety ? LINUX_SPECS : [])
@@ -443,6 +446,15 @@ export class ToolRegistry implements ToolHost {
     const parsed = spec.schema.safeParse(rawArgs)
     if (parsed.success && this.codeMap && MAP_SPECS.some((s) => s.name === name))
       return this.mapTool(name, parsed.data as { name: string; path: string; language: string })
+    if (parsed.success && this.view && VIEW_SPECS.some((s) => s.name === name)) {
+      if (this.mode === 'plan') return { ok: false, text: 'ERROR: Not run. Plan mode only reads.' }
+      try {
+        const a = parsed.data as { url: string; ref: number; text: string; up: boolean }
+        return { ok: true, text: await this.view.call(name, a) }
+      } catch (e) {
+        return { ok: false, text: `ERROR: ${(e as Error).message}` }
+      }
+    }
     if (!parsed.success) {
       const got =
         typeof rawArgs === 'string'

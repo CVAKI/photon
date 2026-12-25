@@ -10,6 +10,7 @@ import {
   net,
   safeStorage
 } from 'electron'
+import { AgentWebView } from './web/web-view'
 import { CodeMap } from './codemap/code-map'
 import electronUpdater from 'electron-updater'
 import { startAutoUpdate } from './updater'
@@ -349,6 +350,21 @@ app.whenReady().then(() => {
   )
   registerCheckpointIpc(checkpoints, () => win)
   const codeMap = new CodeMap(join(app.getPath('userData'), 'codemap.json'))
+  const agentView = new AgentWebView(
+    () => win,
+    () => workspace.root(),
+    (s) => send(IPC.webState, s)
+  )
+  app.on('will-quit', () => agentView.close())
+  ipcMain.on(IPC.webBounds, (e, b) => {
+    if (e.sender === win?.webContents) agentView.setBounds(b)
+  })
+  ipcMain.on(IPC.webReload, (e) => {
+    if (e.sender === win?.webContents) agentView.reload()
+  })
+  ipcMain.on(IPC.webStop, (e) => {
+    if (e.sender === win?.webContents) agentView.close()
+  })
   const router = new Router(new JsonFile(join(app.getPath('userData'), 'roles.json')))
   void router.load()
   const runtime = new AgentRuntime({
@@ -379,7 +395,8 @@ app.whenReady().then(() => {
       linux,
       (label) => checkpoints.save(label),
       mcp,
-      codeMap
+      codeMap,
+      agentView
     ),
     promptExtra: () => {
       void codeMap.refresh(workspace.root()).catch(() => undefined) // ready for the next step

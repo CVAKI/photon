@@ -4,7 +4,7 @@
 - **Depends on:** WO-007, WO-013, WO-015
 - **Requirements:** FR-RE-4, FR-RE-5, FR-RE-6, FR-RE-7, FR-RE-8, FR-RE-12, FR-RE-13, FR-RE-14
 - **Estimate:** 4 days
-- **Status:** [ ] todo
+- **Status:** [ ] first part built, awaiting Windows test. Not done: audit log, download quarantine, approve-once, web_forward and web_wait, screenshots to vision models, close on New chat, approval for clicks that submit, DNS names that resolve to private addresses, plain-http preview of other ports.
 
 ## Objective
 The left pane can switch from the terminal to a web view that only the agent opens, so the user watches the agent browse, test and show the pages it built.

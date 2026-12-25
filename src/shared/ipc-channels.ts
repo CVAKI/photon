@@ -20,6 +20,10 @@ export const IPC = {
   agentRun: 'agent:run',
   agentStop: 'agent:stop',
   agentReset: 'agent:reset',
+  webState: 'web:state',
+  webBounds: 'web:bounds',
+  webStop: 'web:stop',
+  webReload: 'web:reload',
   agentRestore: 'agent:restore',
   agentEvent: 'agent:event', // main -> renderer
   termAdopt: 'term:adopt', // main -> renderer: a terminal main opened (background job) needs a tab

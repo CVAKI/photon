@@ -65,6 +65,12 @@ export interface PhotonApi {
     onAdopt(cb: (t: AdoptedTerminal) => void): () => void
   }
   /** Agent terminal tools (run_command, read_terminal, send_keys, jobs). WO-007 calls these from the agent loop. */
+  web: {
+    onState(cb: (s: { open: boolean; url: string }) => void): () => void
+    bounds(b: { x: number; y: number; width: number; height: number }): void
+    stop(): void
+    reload(): void
+  }
   agent: {
     tool(call: AgentToolCall): Promise<ToolOutcome>
     /** Starts an agent turn. Progress arrives through onEvent; resolves as soon as the turn has started. */

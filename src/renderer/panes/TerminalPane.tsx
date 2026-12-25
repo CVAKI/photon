@@ -7,6 +7,7 @@ import { CopyButton } from '../components/CopyButton'
 import { Icon } from '../components/icons'
 import { clearTerminal, getTerminalText } from '../transcript'
 import { useChat } from '../store/chat'
+import { useWeb, WebScreen } from '../components/WebPane'
 import { LogoSpinner } from '../components/LogoSpinner'
 import { STATE_LABEL, agentTabState, tabState, type TabState } from '../termStatus'
 
@@ -34,7 +35,11 @@ export function TerminalPane(): React.JSX.Element {
         (i) => i.kind === 'tool' && (i.name === 'run_command' || i.name === 'run_linux')
       ).length
   )
-  useEffect(() => setPicked(null), [commands, screen.running])
+  const web = useWeb((s) => s.show)
+  useEffect(() => {
+    setPicked(null)
+    useWeb.setState({ show: false }) // a new command shows its shell again
+  }, [commands, screen.running])
   const linux = { on: screen.running || (picked ?? screen.on), text: screen.text }
   // copy and clear act on the shell you are looking at
   const showingLinux = linux.on && !!tabs.find((t) => t.id === activeId)?.agent
@@ -59,11 +64,20 @@ export function TerminalPane(): React.JSX.Element {
             {t.agent && !t.job && (
               <button
                 type="button"
-                className={'badge shell-switch' + (linux.on ? ' linux' : '')}
-                title={linux.on ? 'Show PowerShell' : 'Show the Linux output'}
-                onClick={() => setPicked(!linux.on)}
+                className={'badge shell-switch' + (web ? ' web' : linux.on ? ' linux' : '')}
+                title={
+                  web ? 'Show PowerShell' : linux.on ? 'Show the web view' : 'Show the Linux output'
+                }
+                onClick={() => {
+                  // powershell, then linux, then web, and round again
+                  if (web) {
+                    useWeb.setState({ show: false })
+                    setPicked(false)
+                  } else if (linux.on) useWeb.setState({ show: true })
+                  else setPicked(true)
+                }}
               >
-                {linux.on ? 'linux' : 'powershell'}
+                {web ? 'web' : linux.on ? 'linux' : 'powershell'}
               </button>
             )}
             {(!t.agent || t.job) && (
@@ -116,7 +130,8 @@ export function TerminalPane(): React.JSX.Element {
         {tabs.map((t) => (
           <TerminalView key={t.id} id={t.id} active={t.id === activeId} />
         ))}
-        {linux.on && tabs.find((t) => t.id === activeId)?.agent && (
+        {web && tabs.find((t) => t.id === activeId)?.agent && <WebScreen />}
+        {!web && linux.on && tabs.find((t) => t.id === activeId)?.agent && (
           <div className="linux-screen">
             <pre>{linux.text ? <LinuxText text={linux.text} /> : 'No Linux output yet.'}</pre>
           </div>
