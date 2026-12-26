@@ -23,7 +23,7 @@
 |---|---|---|---|---|
 | WO-028 | Linux shell for the agent (WSL) | WO-004, WO-013, WO-015 | 3 days | [~] one-click setup and run_linux built, unit-tested; not run against real WSL yet |
 | WO-029 | Agent web view and previews | WO-007, WO-013, WO-015 | 4 days | [ ] |
-| WO-030 | Inspector for agent and user (console, DOM, network) | WO-029 | 3 days | [ ] |
+| WO-030 | Inspector for agent and user (console, DOM, network) | WO-029 | 3 days | [x] |
 | WO-031 | Human handoff in the web view | WO-029, WO-030 | 2 days | [ ] |
 
 WO-022 (Playwright browser tool) is superseded by WO-029..031: the user must see the page and take over, so the browser is Electron's own web view, not a separate Playwright window. Keep WO-022 only for headless test runs, if ever.
