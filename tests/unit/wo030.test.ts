@@ -40,3 +40,10 @@ it('starts a fresh log when the page loads again', () => {
 it('leaves an empty sessionStorage readable', () => {
   expect(mask('{"sessionStorage":{}}')).toBe('{"sessionStorage":{}}')
 })
+
+it('points to other levels when the filter finds nothing', () => {
+  const i = new Inspector()
+  i.note('error', 'boom')
+  expect(i.console('log')).toContain('error')
+  expect(i.errorText()).toBe('boom')
+})

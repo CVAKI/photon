@@ -105,7 +105,11 @@ export class Inspector {
 
   console(level = ''): string {
     const found = this.lines.filter((l) => !level || l.level === level)
-    return mask(found.map((l) => `[${l.level}] ${l.text}`).join('\n')) || 'No console messages.'
+    if (found.length) return mask(found.map((l) => `[${l.level}] ${l.text}`).join('\n'))
+    const other = [...new Set(this.lines.map((l) => l.level))].join(', ')
+    return other
+      ? `No ${level} messages. There are messages at: ${other}. Call again without level.`
+      : 'No console messages.'
   }
 
   network(failedOnly = false): string {
@@ -116,6 +120,20 @@ export class Inspector {
       mask(found.map((r) => `${r.status} ${r.method} ${r.url} ${r.ms ?? '?'}ms`).join('\n')) ||
       'No requests.'
     )
+  }
+
+  errorText(): string {
+    return mask(
+      this.lines
+        .filter((l) => l.level === 'error')
+        .map((l) => l.text)
+        .join('\n')
+    )
+  }
+
+  /** The id of the latest request whose address contains `part`. */
+  find(part: string): string | undefined {
+    return [...this.requests].reverse().find(([, r]) => r.url.includes(part))?.[0]
   }
 
   errors(): number {

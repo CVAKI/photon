@@ -298,6 +298,8 @@ function describeIssues(err: z.ZodError): string {
 
 /** The same shape AgentRuntime needs from its tools; tests plug in fakes. */
 export interface ToolHost {
+  /** WO-030: console errors of the open workspace page. */
+  webCheck?(): Promise<{ ok: boolean; text: string } | null>
   defs(): ToolDef[]
   names(): string[]
   /** Never throws. Bad arguments come back as a corrective message for the model. */
@@ -378,6 +380,11 @@ export class ToolRegistry implements ToolHost {
       ...(linux && safety ? LINUX_SPECS : [])
     ]
     this.byName = new Map(this.specs.map((s) => [s.name, s]))
+  }
+
+  /** WO-030: console errors of the open workspace page, after a reload. */
+  async webCheck(): Promise<{ ok: boolean; text: string } | null> {
+    return (await this.view?.check()) ?? null
   }
 
   private async mapTool(

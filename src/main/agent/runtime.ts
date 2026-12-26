@@ -356,9 +356,10 @@ export class AgentRuntime {
             emit({ type: 'status', label: 'Checking' })
             phase = 'Thinking'
             if (verifyChecks === null) verifyChecks = await detectChecks(this.d.workspace())
+            const page = verifyChecks.enabled ? await this.d.tools.webCheck?.() : null
             if (!verifyChecks.enabled) {
               // the project turned checks off for itself
-            } else if (!verifyChecks.commands.length) {
+            } else if (!verifyChecks.commands.length && !page) {
               emit({
                 type: 'notice',
                 text: 'No automated checks (tests, lint, type-check) were found for this project, so the changes could not be verified automatically.'
@@ -385,6 +386,13 @@ export class AgentRuntime {
                 ])
                 const summary = limitResult(out.text, 1200)
                 results.push({ name: check.name, command: check.command, ok: out.ok, summary })
+              }
+              if (page) {
+                const text = page.ok
+                  ? page.text
+                  : `${page.text}\nIf the user asked for this error, leave the code as it is and say so.`
+                const summary = limitResult(text, 1200)
+                results.push({ name: 'web console', command: 'reload page', ok: page.ok, summary })
               }
               if (results.length) {
                 emit({ type: 'verify', round: verifyRounds, results })

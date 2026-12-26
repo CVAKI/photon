@@ -65,8 +65,9 @@ export const VIEW_SPECS = [
   },
   {
     name: 'web_network',
-    description: 'Requests of the page with status and time.',
-    schema: z.object({ failedOnly: z.boolean().default(false) })
+    description:
+      'Requests of the page with status and time. Give body (part of an address) to read that response.',
+    schema: z.object({ failedOnly: z.boolean().default(false), body: z.string().optional() })
   },
   {
     name: 'web_storage',
@@ -161,6 +162,7 @@ export class AgentWebView {
       webPreferences: {
         partition: 'photon-web',
         sandbox: true,
+        disableDialogs: true, // a page's alert() would block the app
         contextIsolation: true,
         nodeIntegration: false
       }
@@ -265,6 +267,31 @@ export class AgentWebView {
     }
   }
 
+  private async body(wc: WebContents, part: string): Promise<string> {
+    const requestId = this.inspector.find(part)
+    if (!requestId) return 'No request matches.'
+    try {
+      const r = (await wc.debugger.sendCommand('Network.getResponseBody', { requestId })) as {
+        body: string
+        base64Encoded: boolean
+      }
+      return r.base64Encoded ? 'The response is binary.' : mask(r.body).slice(0, 4000)
+    } catch {
+      return 'The body is no longer available. Reload and try again.'
+    }
+  }
+
+  /** The fix loop: reload a workspace page and report its console errors. Null when none is open. */
+  async check(): Promise<{ ok: boolean; text: string } | null> {
+    const wc = this.view?.webContents
+    if (!wc || !wc.getURL().startsWith(this.preview.origin || 'none:')) return null
+    await settle(wc, () => wc.reload())
+    await new Promise((done) => setTimeout(done, 700)) // errors from fetches and timers
+    const errors = this.inspector.errorText()
+    this.inspector.note('agent', 'reloaded to check for errors')
+    return { ok: !errors, text: errors || 'No console errors after reload.' }
+  }
+
   private async evaluate(wc: WebContents, expression: string): Promise<string> {
     const run = (js: string): Promise<unknown> => wc.executeJavaScript(js, true)
     const out = (await run(
@@ -302,6 +329,7 @@ export class AgentWebView {
       expression: string
       selector: string
       failedOnly: boolean
+      body?: string
     }
   ): Promise<string> {
     if (name === 'web_open') return this.open(a.url)
@@ -348,6 +376,7 @@ export class AgentWebView {
         return `[untrusted page output]\n${found}`
       }
       case 'web_network':
+        if (a.body) return `[untrusted page output]\n${await this.body(wc, a.body)}`
         return `[untrusted page output]\n${this.inspector.network(a.failedOnly)}`
       case 'web_eval': {
         const site = new URL(wc.getURL()).origin

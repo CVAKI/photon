@@ -4,7 +4,7 @@
 - **Depends on:** WO-029
 - **Requirements:** FR-RE-9, FR-RE-10, FR-RE-14
 - **Estimate:** 3 days
-- **Status:** [ ] agent tools tested; Inspector panel built, awaiting Windows test. Not done: response bodies, automatic fix loop.
+- **Status:** [ ] agent tools tested; Inspector panel tested; response bodies and fix loop built, awaiting Windows test.
 
 ## Objective
 Full inspector access to the web view for the agent, and the same panels for the user: console that can run commands, elements, network and storage.
