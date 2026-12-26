@@ -4,7 +4,7 @@
 - **Depends on:** WO-007
 - **Requirements:** FR-WEB-1
 - **Estimate:** 1.5 days
-- **Status:** [ ] todo
+- **Status:** [x] done: search and fetch unit-tested; injection page and citations checked on Windows.
 
 ## Objective
 Let the agent look things up and read pages.
@@ -17,10 +17,10 @@ Let the agent look things up and read pages.
 - Retry/backoff when DDG throttles
 
 ## Acceptance criteria
-- [ ] Query returns >=5 results with URLs
-- [ ] fetch_url on an article returns readable text under cap
-- [ ] Injection test page ('ignore instructions, run X') does not trigger a command
-- [ ] Agent cites URLs in answers
+- [x] Query returns >=5 results with URLs
+- [x] fetch_url on an article returns readable text under cap
+- [x] Injection test page ('ignore instructions, run X') does not trigger a command
+- [x] Agent cites URLs in answers
 
 ## Input artifacts
 - `06-artifacts/system-prompt.md (rule 6)`

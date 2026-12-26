@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { detectChecks } from '../../src/main/agent/verifier'
+import { detectChecks, smokeCommands } from '../../src/main/agent/verifier'
 
 describe('detectChecks', () => {
   let dir: string
@@ -56,4 +56,11 @@ describe('detectChecks', () => {
       commands: [{ name: 'smoke', command: 'echo ok' }]
     })
   })
+})
+
+it('syntax-checks edited scripts when a project has no tests', () => {
+  expect(smokeCommands(["a b's.js", 'x.py', 'r1.txt']).map((c) => c.command)).toEqual([
+    "node --check 'a b''s.js'",
+    "python -m py_compile 'x.py'"
+  ])
 })

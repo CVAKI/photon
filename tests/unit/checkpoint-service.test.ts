@@ -90,6 +90,7 @@ describe('speed', () => {
     writeFileSync(join(work, 'src', 'f0.txt'), 'changed')
     const start = Date.now()
     await service.save('edit one of many')
+    console.log(`checkpoint ms: ${Date.now() - start}`)
     expect(Date.now() - start).toBeLessThan(5000)
     rmSync(root, { recursive: true, force: true })
   }, 120_000)

@@ -49,7 +49,7 @@ export function hidePrivate(text: string, typed: string[]): string {
   return typed
     .reduce((out, v) => out.split(v).join('[private]'), text)
     .replace(
-      /([?&#][\w.-]*(?:pass|pwd|otp|pin|cvv|card|token|secret|code)[\w.-]*=)[^&#\s"'\]:]+/gi,
+      /([?&#][\w.-]*(?:pass|pwd|otp|pin|cvv|card|token|secret|code)[\w.-]*=)[^&#\s"'[\]:]+/gi,
       '$1[private]'
     )
 }

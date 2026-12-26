@@ -30,7 +30,7 @@ import { compact, SUMMARY_PROMPT } from '../memory/compactor'
 import { soundsUnsure, WEB_NUDGE } from './unsure'
 import { NUDGE, PLAN_NUDGE } from '../../shared/internal-messages'
 import type { ToolHost } from './tools'
-import { detectChecks, MAX_CHECKS } from './verifier'
+import { detectChecks, MAX_CHECKS, smokeCommands } from './verifier'
 import {
   availableAgents,
   DELEGATE,
@@ -255,6 +255,7 @@ export class AgentRuntime {
       let delegations = 0
       // WO-017
       let filesEdited = false
+      const editedPaths = new Set<string>()
       // anything that may have changed something: too late to ask for plan approval
       let acted = false
       let proposed: string[] = []
@@ -357,9 +358,12 @@ export class AgentRuntime {
             phase = 'Thinking'
             if (verifyChecks === null) verifyChecks = await detectChecks(this.d.workspace())
             const page = verifyChecks.enabled ? await this.d.tools.webCheck?.() : null
+            const commands = verifyChecks.commands.length
+              ? verifyChecks.commands
+              : smokeCommands(editedPaths)
             if (!verifyChecks.enabled) {
               // the project turned checks off for itself
-            } else if (!verifyChecks.commands.length && !page) {
+            } else if (!commands.length && !page) {
               emit({
                 type: 'notice',
                 text: 'No automated checks (tests, lint, type-check) were found for this project, so the changes could not be verified automatically.'
@@ -372,7 +376,12 @@ export class AgentRuntime {
                 ok: boolean
                 summary: string
               }[] = []
-              for (const check of verifyChecks.commands.slice(0, MAX_CHECKS)) {
+              if (!verifyChecks.commands.length && commands.length)
+                emit({
+                  type: 'notice',
+                  text: 'No tests were found for this project, so only a syntax check was run.'
+                })
+              for (const check of commands.slice(0, MAX_CHECKS)) {
                 if (ac.signal.aborted) break
                 const out = await Promise.race([
                   this.d.tools.execute('run_command', {
@@ -404,7 +413,7 @@ export class AgentRuntime {
                 checksOk = allOk
                 const key = failureKey(results)
                 const repeated = loop && !allOk && key === lastKey
-                lastKey = key
+                if (!allOk) lastKey = key // a pass must not forget the review's last finding
                 if (loop) openFailure = allOk ? '' : 'a check still fails'
                 const more = verifyRounds < maxRounds && !repeated
                 this.add({
@@ -609,6 +618,8 @@ export class AgentRuntime {
           if (file && (out as ToolOutcome).denied) deniedFiles.add(file)
           if (out.ok && ['write_file', 'edit_file', 'delete_file'].includes(call.name)) {
             filesEdited = true
+            const path = (call.args as { path?: unknown }).path
+            if (typeof path === 'string' && call.name !== 'delete_file') editedPaths.add(path)
             changes.push(changeOf(call.name, out.applied ?? call.args))
             phase = 'Working'
           } else if (

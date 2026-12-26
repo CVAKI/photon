@@ -28,8 +28,7 @@ const readJson = async (path: string): Promise<Record<string, unknown> | null> =
   }
 }
 
-const readText = async (path: string): Promise<string> =>
-  readFile(path, 'utf8').catch(() => '')
+const readText = async (path: string): Promise<string> => readFile(path, 'utf8').catch(() => '')
 
 /**
  * A project can put `{ "enabled": false }` or its own `{ "commands": [...] }` in
@@ -71,7 +70,9 @@ const node: Detector = async (root) => {
 
 const python: Detector = async (root) => {
   const checks: VerifyCommand[] = []
-  const req = (await readText(join(root, 'requirements.txt'))) + (await readText(join(root, 'requirements-dev.txt')))
+  const req =
+    (await readText(join(root, 'requirements.txt'))) +
+    (await readText(join(root, 'requirements-dev.txt')))
   const pyproject = await readText(join(root, 'pyproject.toml'))
   const usesPytest =
     /pytest/i.test(req) || /pytest/i.test(pyproject) || (await exists(join(root, 'pytest.ini')))
@@ -111,4 +112,19 @@ export async function detectChecks(root: string): Promise<VerifyPlan> {
     if (commands.length) return { enabled: true, commands: commands.slice(0, MAX_CHECKS) }
   }
   return { enabled: true, commands: [] }
+}
+
+/** For projects without tests: a syntax check of each edited script, in PowerShell quoting. */
+export function smokeCommands(paths: Iterable<string>): VerifyCommand[] {
+  const out: VerifyCommand[] = []
+  for (const path of paths) {
+    const tool = /\.[cm]?js$/i.test(path)
+      ? 'node --check'
+      : /\.py$/i.test(path)
+        ? 'python -m py_compile'
+        : ''
+    if (tool)
+      out.push({ name: 'smoke (no tests)', command: `${tool} '${path.replace(/'/g, "''")}'` })
+  }
+  return out.slice(0, MAX_CHECKS)
 }
