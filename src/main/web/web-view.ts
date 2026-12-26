@@ -4,6 +4,7 @@ import { dialog, WebContentsView, type BrowserWindow, type WebContents } from 'e
 import { z } from 'zod'
 import { resolvesPrivate, urlProblem } from './url-policy'
 import { PreviewServer, previewPath } from './preview-server'
+import { Handoff, hidePrivate, typedValues, type HandoffResult } from './handoff'
 import { Inspector, mask, maskEntries } from './inspector'
 
 const ref = z.number().int().min(1)
@@ -75,6 +76,12 @@ export const VIEW_SPECS = [
     schema: z.object({})
   },
   { name: 'web_perf', description: 'Load timing and error count.', schema: z.object({}) },
+  {
+    name: 'ask_user_to_act',
+    description:
+      'Ask the user to do a step in the web view and wait: login, 2FA, CAPTCHA or "I am not a robot", payment, consent. Never do these yourself or ask for a password in chat.',
+    schema: z.object({ instruction: z.string().min(3).max(300) })
+  },
   { name: 'web_close', description: 'Close the web view.', schema: z.object({}) }
 ]
 
@@ -104,6 +111,7 @@ const settle = (wc: WebContents, go: () => void): Promise<void> =>
 export interface WebState {
   open: boolean
   url: string
+  handoff: string
 }
 
 export class AgentWebView {
@@ -113,6 +121,9 @@ export class AgentWebView {
   private once = '' // host approved for the current page only
   private evalOk = new Set<string>()
   private inspector = new Inspector()
+  private handoff = new Handoff()
+  /** Typed during a handoff: never shown to the model. */
+  private secrets: string[] = []
   private bounds = { x: 0, y: 0, width: 0, height: 0 }
 
   constructor(
@@ -132,11 +143,16 @@ export class AgentWebView {
   }
 
   private report(): void {
-    this.changed({ open: !!this.view, url: this.view?.webContents.getURL() ?? '' })
+    this.changed({
+      open: !!this.view,
+      url: this.view?.webContents.getURL() ?? '',
+      handoff: this.handoff.instruction
+    })
   }
 
   private hostOk(url: string): boolean {
     const { origin, hostname } = new URL(url)
+    if (this.handoff.active) return true // the user is driving, e.g. a login redirect
     return origin === this.preview.origin || hostname === this.once || this.allowed.has(hostname)
   }
 
@@ -189,6 +205,11 @@ export class AgentWebView {
     })
     wc.on('did-navigate', () => this.report())
     this.inspector.attach(wc)
+    const keepPrivate = (_e: unknown, url: string): void => {
+      if (this.handoff.active) this.secrets.push(...typedValues(url))
+    }
+    wc.on('did-navigate', keepPrivate)
+    wc.on('did-navigate-in-page', keepPrivate)
     this.win()?.contentView.addChildView(view)
     view.setBounds(this.bounds)
     this.view = view
@@ -229,7 +250,7 @@ export class AgentWebView {
   /** The user's Inspector panel. No approval: the person typed it. */
   async inspect(kind: string, arg: string): Promise<string> {
     const wc = this.view?.webContents
-    if (!wc) return ''
+    if (!wc || this.handoff.active) return ''
     const run = (js: string): Promise<string> => wc.executeJavaScript(js, true) as Promise<string>
     switch (kind) {
       case 'console':
@@ -284,7 +305,8 @@ export class AgentWebView {
   /** The fix loop: reload a workspace page and report its console errors. Null when none is open. */
   async check(): Promise<{ ok: boolean; text: string } | null> {
     const wc = this.view?.webContents
-    if (!wc || !wc.getURL().startsWith(this.preview.origin || 'none:')) return null
+    if (!wc || this.handoff.active || !wc.getURL().startsWith(this.preview.origin || 'none:'))
+      return null
     await settle(wc, () => wc.reload())
     await new Promise((done) => setTimeout(done, 700)) // errors from fetches and timers
     const errors = this.inspector.errorText()
@@ -329,9 +351,32 @@ export class AgentWebView {
       expression: string
       selector: string
       failedOnly: boolean
+      instruction: string
       body?: string
     }
   ): Promise<string> {
+    const out = await this.act(name, a)
+    return hidePrivate(out, this.secrets)
+  }
+
+  private async act(
+    name: string,
+    a: {
+      url: string
+      ref: number
+      text: string
+      up: boolean
+      seconds: number
+      level?: string
+      expression: string
+      selector: string
+      failedOnly: boolean
+      instruction: string
+      body?: string
+    }
+  ): Promise<string> {
+    if (this.handoff.active)
+      throw new Error('The user is using the page. Wait for the handoff to end.')
     if (name === 'web_open') return this.open(a.url)
     if (name === 'web_close') {
       this.close()
@@ -412,6 +457,8 @@ export class AgentWebView {
         )
         return `${t} errors: ${this.inspector.errors()}`
       }
+      case 'ask_user_to_act':
+        return this.handoff.start(a.instruction, () => this.report())
       case 'web_forward':
         await settle(wc, () => wc.navigationHistory.goForward())
         return 'Went forward.'
@@ -431,7 +478,17 @@ export class AgentWebView {
     }
   }
 
+  endHandoff(result: HandoffResult): void {
+    if (!this.handoff.active) return
+    // nothing the page logged or requested while the user typed is kept
+    this.inspector.clear()
+    const url = this.view?.webContents.getURL()
+    if (url) this.secrets.push(...typedValues(url))
+    this.handoff.end(result)
+  }
+
   close(): void {
+    this.endHandoff('stopped')
     if (this.view) {
       const win = this.win()
       if (win && !win.isDestroyed()) win.contentView.removeChildView(this.view)

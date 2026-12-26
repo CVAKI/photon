@@ -4,7 +4,7 @@
 - **Depends on:** WO-029, WO-030
 - **Requirements:** FR-RE-11, FR-RE-12, FR-RE-13
 - **Estimate:** 2 days
-- **Status:** [ ] todo
+- **Status:** [ ] built, awaiting Windows test. Not done: automatic bot-check detection, secret-leak grep test.
 
 ## Objective
 When a step needs a person (I am not a robot, login, 2FA, payment, consent), the agent pauses, asks the user to do it in the view, and continues when told.

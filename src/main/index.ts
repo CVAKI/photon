@@ -367,6 +367,9 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.webInspect, (e, kind, arg) =>
     e.sender === win?.webContents ? agentView.inspect(String(kind), String(arg).slice(0, 4000)) : ''
   )
+  ipcMain.on(IPC.webHandoff, (e, done) => {
+    if (e.sender === win?.webContents) agentView.endHandoff(done === true ? 'done' : 'cannot')
+  })
   ipcMain.on(IPC.webStop, (e) => {
     if (e.sender === win?.webContents) agentView.close()
   })

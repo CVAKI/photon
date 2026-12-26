@@ -722,6 +722,7 @@ export class ToolRegistry implements ToolHost {
     this.generation++
     this.files?.interrupt()
     this.web?.interrupt()
+    this.view?.endHandoff('stopped')
     this.hunter?.interrupt()
     this.linux?.interrupt()
     this.mcp?.interrupt()

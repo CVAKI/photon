@@ -3055,3 +3055,16 @@ li.tool-row {
   font: inherit;
   padding: 5px 8px;
 }
+
+/* WO-031: the agent is waiting for you */
+.handoff {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.handoff span {
+  flex: 1;
+}

@@ -53,13 +53,14 @@ const api: PhotonApi = {
   },
   web: {
     onState: (cb) => {
-      const h = (_e: unknown, s: { open: boolean; url: string }): void => cb(s)
+      const h = (_e: unknown, s: { open: boolean; url: string; handoff: string }): void => cb(s)
       ipcRenderer.on(IPC.webState, h)
       return () => ipcRenderer.removeListener(IPC.webState, h)
     },
     bounds: (b) => ipcRenderer.send(IPC.webBounds, b),
     reload: () => ipcRenderer.send(IPC.webReload),
     inspect: (kind, arg) => ipcRenderer.invoke(IPC.webInspect, kind, arg),
+    handoff: (done) => ipcRenderer.send(IPC.webHandoff, done),
     stop: () => {
       ipcRenderer.send(IPC.webStop)
       void ipcRenderer.invoke(IPC.agentStop)

@@ -66,11 +66,12 @@ export interface PhotonApi {
   }
   /** Agent terminal tools (run_command, read_terminal, send_keys, jobs). WO-007 calls these from the agent loop. */
   web: {
-    onState(cb: (s: { open: boolean; url: string }) => void): () => void
+    onState(cb: (s: { open: boolean; url: string; handoff: string }) => void): () => void
     bounds(b: { x: number; y: number; width: number; height: number }): void
     stop(): void
     reload(): void
     inspect(kind: string, arg: string): Promise<string>
+    handoff(done: boolean): void
   }
   agent: {
     tool(call: AgentToolCall): Promise<ToolOutcome>

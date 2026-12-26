@@ -23,6 +23,7 @@ export const IPC = {
   webState: 'web:state',
   webBounds: 'web:bounds',
   webStop: 'web:stop',
+  webHandoff: 'web:handoff',
   webReload: 'web:reload',
   webInspect: 'web:inspect',
   agentRestore: 'agent:restore',
