@@ -4,7 +4,7 @@
 - **Depends on:** WO-004, WO-007, WO-008
 - **Requirements:** FR-UP-2
 - **Estimate:** 3 days
-- **Status:** [ ] todo
+- **Status:** [x] done: checked on Windows; projects without tests get a syntax check.
 
 ## Objective
 The agent proves its work: it cannot finish until checks pass or it explains why they can't.
@@ -17,10 +17,10 @@ The agent proves its work: it cannot finish until checks pass or it explains why
 - Skip/disable per project; never loop forever (attempt + time budget)
 
 ## Acceptance criteria
-- [ ] Seeded bug in a Node project: agent edits, tests fail, agent fixes, tests pass, then reports done
-- [ ] Agent cannot claim completion with failing checks unless it states the failure
-- [ ] Projects without tests: agent says so and runs a smoke command instead
-- [ ] Attempt budget enforced
+- [x] Seeded bug in a Node project: agent edits, tests fail, agent fixes, tests pass, then reports done
+- [x] Agent cannot claim completion with failing checks unless it states the failure
+- [x] Projects without tests: agent says so and runs a smoke command instead
+- [x] Attempt budget enforced
 
 ## Input artifacts
 - `06-artifacts/system-prompt.md`

@@ -79,7 +79,7 @@ Total estimate: roughly 35 working days for one developer, less with an AI codin
 | WO | Title | Depends | Est | Status |
 |---|---|---|---|---|
 | WO-016 | Checkpoints and one-click rollback | WO-008, WO-013 | 2.5 days | [ ] |
-| WO-017 | Verification loop (tests, lint, type-check before 'done') | WO-004, WO-007, WO-008 | 3 days | [ ] |
+| WO-017 | Verification loop (tests, lint, type-check before 'done') | WO-004, WO-007, WO-008 | 3 days | [x] |
 | WO-018 | Diff review and plan-first mode | WO-008, WO-013 | 3 days | [x] |
 | WO-019 | MCP (Model Context Protocol) client | WO-007, WO-013 | 3 days | [x] |
 | WO-020 | Prompt caching and smart model routing | WO-006, WO-007 | 3 days | [x] |

@@ -625,3 +625,20 @@ it('after Deny, the same file cannot be changed another way in that message', as
   await t.rt.run('do it')
   expect(execute).toHaveBeenCalledTimes(2)
 })
+
+describe('WO-017 smoke check', () => {
+  it('syntax-checks an edited script when the project has no tests', async () => {
+    const execute = vi.fn(async (): Promise<ToolOutcome> => ({ ok: true, text: 'done' }))
+    const t = setup(
+      [call('1', 'write_file', { path: 'hello.js', content: 'x' }), text('Done.'), text('Ok.')],
+      { execute }
+    )
+    ;(t.rt as unknown as { d: { verify: boolean } }).d.verify = true
+    await t.rt.run('write hello', 'auto')
+    expect(execute).toHaveBeenCalledWith(
+      'run_command',
+      expect.objectContaining({ command: "node --check 'hello.js'" })
+    )
+    expect(JSON.stringify(t.events)).toContain('only a syntax check')
+  })
+})
