@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { Icon } from './icons'
+import { InspectorPanel } from './InspectorPanel'
 
 /** WO-029: the web view is a third screen of the Agent tab, next to PowerShell and Linux. */
 export const useWeb = create<{ show: boolean; url: string }>(() => ({ show: false, url: '' }))
@@ -11,6 +12,7 @@ window.photon?.web.onState((s) => useWeb.setState({ show: s.open, url: s.url }))
 export function WebScreen(): React.JSX.Element {
   const url = useWeb((s) => s.url)
   const box = useRef<HTMLDivElement>(null)
+  const [inspect, setInspect] = useState(false)
 
   // the page is a native view laid over this box, so tell the app where the box is
   useEffect(() => {
@@ -53,6 +55,17 @@ export function WebScreen(): React.JSX.Element {
           <button
             type="button"
             className="tb-btn sm"
+            aria-pressed={inspect}
+            title="Inspector"
+            onClick={() => setInspect(!inspect)}
+          >
+            {'{ }'}
+          </button>
+        )}
+        {url && (
+          <button
+            type="button"
+            className="tb-btn sm"
             title="Close the page and stop the agent"
             aria-label="Close the page and stop the agent"
             onClick={() => window.photon?.web.stop()}
@@ -62,6 +75,7 @@ export function WebScreen(): React.JSX.Element {
         )}
       </div>
       <div ref={box} className="web-box" />
+      {url && inspect && <InspectorPanel />}
     </div>
   )
 }

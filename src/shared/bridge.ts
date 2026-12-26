@@ -70,6 +70,7 @@ export interface PhotonApi {
     bounds(b: { x: number; y: number; width: number; height: number }): void
     stop(): void
     reload(): void
+    inspect(kind: string, arg: string): Promise<string>
   }
   agent: {
     tool(call: AgentToolCall): Promise<ToolOutcome>

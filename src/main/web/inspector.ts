@@ -59,6 +59,11 @@ export class Inspector {
     this.requests.clear()
   }
 
+  /** A line from the user or the agent in the console. */
+  note(level: string, text: string): void {
+    this.add(level, text)
+  }
+
   private add(level: string, text: string): void {
     this.lines.push({ level: level === 'warn' ? 'warning' : level, text: text.slice(0, 500) })
     if (this.lines.length > KEEP) this.lines.shift()

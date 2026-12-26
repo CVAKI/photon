@@ -224,6 +224,72 @@ export class AgentWebView {
     return `Opened ${url}. Use web_read to see it.`
   }
 
+  /** The user's Inspector panel. No approval: the person typed it. */
+  async inspect(kind: string, arg: string): Promise<string> {
+    const wc = this.view?.webContents
+    if (!wc) return ''
+    const run = (js: string): Promise<string> => wc.executeJavaScript(js, true) as Promise<string>
+    switch (kind) {
+      case 'console':
+        return this.inspector.console()
+      case 'clear':
+        this.inspector.clear()
+        return ''
+      case 'network':
+        return this.inspector.network()
+      case 'storage':
+        return (await this.storage(wc)).replace(/,"/g, ',\n"')
+      case 'eval': {
+        this.inspector.note('you', `> ${arg}`)
+        try {
+          this.inspector.note('result', await this.evaluate(wc, arg))
+        } catch (e) {
+          this.inspector.note('error', (e as Error).message)
+        }
+        return ''
+      }
+      case 'elements':
+        return run(`JSON.stringify([...document.querySelectorAll('body, body *')].slice(0, 300).map(e => {
+          let depth = 0, path = [], n = e
+          while (n && n !== document.body) { path.unshift(n.tagName + ':nth-child(' + ([...n.parentElement.children].indexOf(n) + 1) + ')'); n = n.parentElement; depth++ }
+          return { depth, path: ['body', ...path].join(' > '), label: '<' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map(c => '.' + c).join('') + '>' } }))`)
+      case 'highlight':
+        await run(`(() => { document.getElementById('__ph_hl')?.remove()
+          const e = ${JSON.stringify(arg)} && document.querySelector(${JSON.stringify(arg)}); if (!e) return
+          const r = e.getBoundingClientRect(), d = document.createElement('div'); d.id = '__ph_hl'
+          d.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#8b6cff55;outline:1px solid #8b6cff;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px'
+          document.documentElement.appendChild(d) })()`)
+        return ''
+      default:
+        return ''
+    }
+  }
+
+  private async evaluate(wc: WebContents, expression: string): Promise<string> {
+    const run = (js: string): Promise<unknown> => wc.executeJavaScript(js, true)
+    const out = (await run(
+      `(async () => { const v = await (0, eval)(${JSON.stringify(expression)}); return typeof v === 'string' ? v : String(JSON.stringify(v)) })()`
+    )) as string
+    const passwords = (await run(
+      `[...document.querySelectorAll('input[type=password]')].map(e => e.value)`
+    )) as string[]
+    return mask(out, passwords).slice(0, 6000)
+  }
+
+  private async storage(wc: WebContents): Promise<string> {
+    const stores = (await wc.executeJavaScript(
+      `({ local: { ...localStorage }, session: { ...sessionStorage } })`
+    )) as Record<'local' | 'session', Record<string, string>>
+    const cookies = await wc.session.cookies.get({ url: wc.getURL() })
+    return mask(
+      JSON.stringify({
+        cookies: cookies.map((c) => c.name),
+        localStorage: maskEntries(stores.local),
+        sessionStorage: maskEntries(stores.session)
+      })
+    ).slice(0, 6000)
+  }
+
   async call(
     name: string,
     a: {
@@ -276,8 +342,11 @@ export class AgentWebView {
       case 'web_back':
         await settle(wc, () => wc.navigationHistory.goBack())
         return 'Went back.'
-      case 'web_console':
-        return `[untrusted page output]\n${this.inspector.console(a.level)}`
+      case 'web_console': {
+        const found = this.inspector.console(a.level)
+        this.inspector.note('agent', 'read the console')
+        return `[untrusted page output]\n${found}`
+      }
       case 'web_network':
         return `[untrusted page output]\n${this.inspector.network(a.failedOnly)}`
       case 'web_eval': {
@@ -290,13 +359,10 @@ export class AgentWebView {
           if (!r) throw new Error('The user did not allow the script.')
           if (r === 2) this.evalOk.add(site)
         }
-        const out = await run(
-          `(async () => { const v = await (0, eval)(${JSON.stringify(a.expression)}); return typeof v === 'string' ? v : String(JSON.stringify(v)) })()`
-        )
-        const passwords = (await run(
-          `[...document.querySelectorAll('input[type=password]')].map(e => e.value)`
-        )) as unknown as string[]
-        return `[untrusted page output]\n${mask(out, passwords).slice(0, 6000)}`
+        this.inspector.note('agent', `> ${a.expression}`)
+        const out = await this.evaluate(wc, a.expression)
+        this.inspector.note('agent', out)
+        return `[untrusted page output]\n${out}`
       }
       case 'web_dom': {
         const html =
@@ -309,19 +375,8 @@ export class AgentWebView {
             .map(k => k + ': ' + s.getPropertyValue(k)).join('; ') })()`)
         return `[untrusted page output]\n${mask(html)}`
       }
-      case 'web_storage': {
-        const stores = (await run(
-          `({ local: { ...localStorage }, session: { ...sessionStorage } })`
-        )) as unknown as Record<'local' | 'session', Record<string, string>>
-        const cookies = await wc.session.cookies.get({ url: wc.getURL() })
-        return `[untrusted page output]\n${mask(
-          JSON.stringify({
-            cookies: cookies.map((c) => c.name),
-            localStorage: maskEntries(stores.local),
-            sessionStorage: maskEntries(stores.session)
-          })
-        ).slice(0, 6000)}`
-      }
+      case 'web_storage':
+        return `[untrusted page output]\n${await this.storage(wc)}`
       case 'web_perf': {
         const t = await run(
           `JSON.stringify((({ domContentLoadedEventEnd, loadEventEnd, transferSize }) => ({ domReadyMs: Math.round(domContentLoadedEventEnd), loadMs: Math.round(loadEventEnd), bytes: transferSize }))(performance.getEntriesByType('navigation')[0]))`

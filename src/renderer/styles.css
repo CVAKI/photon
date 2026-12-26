@@ -3004,3 +3004,54 @@ li.tool-row {
 .web-box {
   flex: 1;
 }
+
+/* WO-030: the inspector under the web view */
+.inspector {
+  height: 40%;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--bg-editor);
+  font: 12px 'JetBrains Mono', monospace;
+}
+.inspector-tabs {
+  display: flex;
+  background: var(--bg-tool);
+}
+.inspector-tabs button {
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  padding: 4px 10px;
+  text-transform: capitalize;
+}
+.inspector-tabs button.on {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 8px;
+  user-select: text;
+}
+.inspector-body pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.inspector-node {
+  white-space: nowrap;
+}
+.inspector-node:hover {
+  background: var(--bg-hover);
+}
+.inspector-input {
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  padding: 5px 8px;
+}

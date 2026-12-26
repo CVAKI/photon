@@ -59,6 +59,7 @@ const api: PhotonApi = {
     },
     bounds: (b) => ipcRenderer.send(IPC.webBounds, b),
     reload: () => ipcRenderer.send(IPC.webReload),
+    inspect: (kind, arg) => ipcRenderer.invoke(IPC.webInspect, kind, arg),
     stop: () => {
       ipcRenderer.send(IPC.webStop)
       void ipcRenderer.invoke(IPC.agentStop)

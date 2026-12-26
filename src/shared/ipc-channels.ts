@@ -24,6 +24,7 @@ export const IPC = {
   webBounds: 'web:bounds',
   webStop: 'web:stop',
   webReload: 'web:reload',
+  webInspect: 'web:inspect',
   agentRestore: 'agent:restore',
   agentEvent: 'agent:event', // main -> renderer
   termAdopt: 'term:adopt', // main -> renderer: a terminal main opened (background job) needs a tab
